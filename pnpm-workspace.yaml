@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Flat, npm-style node_modules. Metro on Windows resolves deep pnpm symlink
+# trees poorly; hoisting removes that whole class of "Unable to resolve module" errors.
+nodeLinker: hoisted
