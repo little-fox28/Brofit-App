@@ -1,44 +1,66 @@
-# deps
+# Dependencies & package managers
 node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+pnpm-debug.log*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
 
-# builds
+# Build, bundle & Turborepo caches
 dist/
 build/
+out/
 coverage/
 *.tsbuildinfo
 .turbo/
+.cache/
 
-# expo
+# Expo, Metro & React Native (CNG / EAS)
 .expo/
+.expo-shared/
 web-build/
 expo-env.d.ts
+.metro-health-check*
+.metro-verify/
 apps/mobile/android/
 apps/mobile/ios/
+.kotlin/
+*.hbc
+*.apk
+*.aab
+*.ipa
 *.jks
 *.p8
 *.p12
 *.key
+*.pem
 *.mobileprovision
 *.orig.*
 
-# metro
-.metro-health-check*
+# Local SQLite / database runtime files (keep Drizzle SQL migrations tracked)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
 
-# env
+# Environment & secrets
 .env
 .env.*
 !.env.example
+!*.env.example
 
-# logs / os
-npm-debug.*
-pnpm-debug.log*
+# Logs & OS artifacts
 *.log
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# editors
+# Editors & IDEs
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+*.swp
+*.swo

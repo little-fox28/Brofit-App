@@ -37,11 +37,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: './assets/icon.png',
   scheme: variant.scheme,
   userInterfaceStyle: 'dark',
-  splash: {
-    image: './assets/splash-icon.png',
-    resizeMode: 'contain',
-    backgroundColor: '#0B0F17',
-  },
   ios: {
     supportsTablet: true,
     bundleIdentifier: `${BASE_BUNDLE_ID}${variant.idSuffix}`,
@@ -63,6 +58,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-router',
     'expo-sqlite',
+    'expo-image',
     // Phase 2 (EAS dev build) native plugins go here, e.g. health / background tasks.
   ],
   experiments: {
