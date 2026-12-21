@@ -1,0 +1,133 @@
+export const en = {
+  common: {
+    appName: 'Brofit',
+    reload: 'Reload App',
+    done: 'DONE',
+    skip: 'SKIP',
+    save: 'Save',
+    cancel: 'Cancel',
+    close: 'Close',
+    edit: 'Edit',
+    restTimer: 'Rest Timer',
+    noData: 'No Data',
+    startupErrorTitle: 'Unable to Load App',
+    startupErrorSubtitle: 'Something went wrong while starting up. Please reopen Brofit.',
+  },
+  navigation: {
+    home: 'Home',
+    workout: 'Workout',
+    progress: 'Progress',
+    profile: 'Profile',
+    placeholderHint: 'Foundation ready — feature screen coming next',
+  },
+  errorBoundary: {
+    title: 'Something Went Wrong',
+    subtitle: 'An unexpected error interrupted this screen. Your workout data is safe.',
+    reloadButton: 'Reload App',
+  },
+  preferences: {
+    theme: {
+      system: 'System',
+      light: 'Light',
+      dark: 'Dark',
+    },
+    language: {
+      vi: 'Tiếng Việt',
+      en: 'English',
+    },
+  },
+  validation: {
+    empty: 'Enter a weight value',
+    invalid: 'Enter a valid number',
+    negative: 'Weight cannot be negative',
+    exceeds_max: 'Weight cannot exceed {{max}}',
+  },
+  profile: {
+    title: 'Profile',
+    settingsButtonA11y: 'Open Settings',
+    editIdentityTitle: 'Edit Profile',
+    displayNameLabel: 'Display Name',
+    displayNamePlaceholder: 'Enter your name',
+    goalLabel: 'Primary Goal',
+    goalSheetTitle: 'Primary Goal',
+    subscription: {
+      freePlan: 'Free Plan',
+    },
+    goals: {
+      body_recomposition: 'Body Recomposition',
+      hypertrophy: 'Hypertrophy',
+      strength: 'Strength',
+      fat_loss: 'Fat Loss',
+      general_fitness: 'General Fitness',
+    },
+    bodyMetrics: {
+      title: 'Body Metrics',
+      height: 'Height',
+      currentWeight: 'Current',
+      targetWeight: 'Target',
+      footerHint: 'Tap to update your metrics. Stored in metric units and converted automatically.',
+      editTitle: 'Edit Body Metrics',
+      heightUnitLabel: 'Height ({{unit}})',
+      feetLabel: 'Feet (ft)',
+      inchesLabel: 'Inches (in)',
+      currentWeightLabel: 'Current Weight ({{unit}})',
+      targetWeightLabel: 'Target Weight ({{unit}})',
+      invalidMetrics: 'Enter valid height and weight values within supported ranges.',
+      invalidName: 'Display name must be between 1 and 60 characters.',
+    },
+    trainingProfile: {
+      title: 'Training Profile',
+      experienceLevel: 'Experience Level',
+      experienceSheetTitle: 'Experience Level',
+      weeklyTarget: 'Weekly Target',
+      weeklyTargetFormat: '{{days}} days / wk • {{min}} min',
+      weeklyTargetSheetTitle: 'Weekly Target',
+      daysPerWeekLabel: 'Training Days / Week',
+      sessionDurationLabel: 'Session Duration',
+      daysOption: '{{days}}d',
+      durationOption: '{{min}}m',
+      equipment: 'Equipment',
+      equipmentSheetTitle: 'Equipment',
+      experienceOptions: {
+        beginner: 'Beginner',
+        intermediate: 'Intermediate',
+        advanced: 'Advanced',
+      },
+      equipmentOptions: {
+        commercial_gym: 'Commercial Gym',
+        home_gym: 'Home Gym',
+        bodyweight: 'Bodyweight',
+      },
+    },
+    savedToastTitle: 'Profile Updated',
+    savedToastMessage: 'Your changes have been saved.',
+    saveErrorTitle: 'Save Failed',
+    saveErrorMessage: 'Could not save profile changes. Please try again.',
+  },
+  settings: {
+    title: 'Settings',
+    workoutGroup: {
+      title: 'Workout Preferences',
+      defaultRestTimer: 'Default Rest Timer',
+      restTimerSheetTitle: 'Default Rest Timer',
+      timerSoundHaptics: 'Timer Sound & Haptics',
+      secondsFormat: '{{seconds}}s',
+    },
+    appGroup: {
+      title: 'App Preferences',
+      appearance: 'Appearance',
+      language: 'Language',
+      languageSheetTitle: 'Language',
+      weight: 'Weight',
+      height: 'Height',
+      water: 'Water',
+    },
+    footerVersion: 'Brofit v1.0.0',
+  },
+} as const;
+
+type DeepStringRecord<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : DeepStringRecord<T[K]>;
+};
+
+export type TranslationResources = DeepStringRecord<typeof en>;

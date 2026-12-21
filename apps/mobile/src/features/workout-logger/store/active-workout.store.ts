@@ -1,10 +1,9 @@
 import * as Crypto from 'expo-crypto';
-import { Storage } from 'expo-sqlite/kv-store';
-import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import type { ExerciseRow } from '@/db/schema';
 import type { ProgramWithSlots } from '@/features/programs/programs.repository';
+import { sqliteKvStorage } from '@/lib/storage/sqlite-kv';
 
 export interface ActiveSetDraft {
   id: string;
@@ -52,31 +51,6 @@ export interface ActiveWorkoutState {
   toggleSetComplete: (blockId: string, setId: string) => boolean;
   clearDraft: () => void;
 }
-
-/**
- * Synchronous-first `expo-sqlite/kv-store` adapter for Zustand `persist`.
- *
- * Architectural trade-off:
- *  - Avoids `react-native-mmkv` so Phase 1 runs unmodified in standard Expo Go.
- *  - On Android/iOS, `Storage.getItemSync` / `setItemSync` hits JSI SQLite synchronously for
- *    zero-flash crash recovery; on Web, delegates to async `Storage.getItem` / `setItem`.
- */
-const sqliteKvStorage: StateStorage =
-  Platform.OS === 'web'
-    ? {
-        getItem: (name) => Storage.getItem(name),
-        setItem: (name, value) => Storage.setItem(name, value),
-        removeItem: (name) => Storage.removeItem(name),
-      }
-    : {
-        getItem: (name) => Storage.getItemSync(name),
-        setItem: (name, value) => {
-          Storage.setItemSync(name, value);
-        },
-        removeItem: (name) => {
-          Storage.removeItemSync(name);
-        },
-      };
 
 function makeDefaultSet(overrides?: Partial<ActiveSetDraft>): ActiveSetDraft {
   return {
