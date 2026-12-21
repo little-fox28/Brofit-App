@@ -1,23 +1,35 @@
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
+import * as Network from 'expo-network';
 
-/**
- * Offline-First TanStack Query client.
- *
- * Trade-off: TanStack Query defaults `networkMode` to `'online'`, which pauses queries/mutations
- * whenever the OS reports no internet connection (e.g. basement gym / Airplane Mode). Because our
- * primary reads hit local `expo-sqlite`, we set `networkMode: 'always'` so local reads & local
- * writes execute instantaneously offline, while explicit sync mutations handle HTTP errors directly.
- */
+// Keep TanStack Query aware of OS connectivity changes without blocking offline SQLite reads.
+onlineManager.setEventListener((setOnline) => {
+  void Network.getNetworkStateAsync()
+    .then((state) => {
+      setOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+    })
+    .catch(() => {
+      // Leave current state untouched if platform probe fails.
+    });
+
+  const subscription = Network.addNetworkStateListener((state) => {
+    setOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+  });
+
+  return () => {
+    subscription.remove();
+  };
+});
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      networkMode: 'always',
+      networkMode: 'offlineFirst',
       staleTime: 30_000,
       gcTime: 1000 * 60 * 30,
-      retry: false,
+      retry: 1,
     },
     mutations: {
-      networkMode: 'always',
+      networkMode: 'offlineFirst',
       retry: 0,
     },
   },
@@ -28,4 +40,5 @@ export const queryKeys = {
   programs: ['programs'] as const,
   workoutHistory: ['workouts', 'history'] as const,
   syncSummary: ['sync', 'summary'] as const,
+  profile: ['profile'] as const,
 } as const;

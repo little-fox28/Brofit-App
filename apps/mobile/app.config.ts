@@ -36,7 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   icon: './assets/icon.png',
   scheme: variant.scheme,
-  userInterfaceStyle: 'dark',
+  userInterfaceStyle: 'automatic',
   ios: {
     supportsTablet: true,
     bundleIdentifier: `${BASE_BUNDLE_ID}${variant.idSuffix}`,
@@ -44,7 +44,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: `${BASE_BUNDLE_ID}${variant.idSuffix}`,
     adaptiveIcon: {
-      backgroundColor: '#0B0F17',
+      backgroundColor: '#000000',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
@@ -59,6 +59,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-sqlite',
     'expo-image',
+    'expo-localization',
+    'expo-font',
+    'expo-splash-screen',
     // Phase 2 (EAS dev build) native plugins go here, e.g. health / background tasks.
   ],
   experiments: {

@@ -1,15 +1,32 @@
-import { colors, palette } from './colors';
-import { radii, spacing, touchTarget } from './spacing';
-import { fontFamily, fontSize, fontWeight } from './typography';
+import { palette, tailwindSemanticColors } from './colors';
+import { componentSizes, radii, spacing, touchTarget } from './spacing';
+import { fontSize, fontWeight, letterSpacing } from './typography';
 
-export { colors, palette } from './colors';
-export { radii, spacing, touchTarget } from './spacing';
-export { fontFamily, fontSize, fontWeight } from './typography';
-export type { Palette, SemanticColors } from './colors';
-export type { Radii, Spacing } from './spacing';
-export type { FontSize } from './typography';
+export {
+  colors,
+  darkColors,
+  hexToRgbChannels,
+  lightColors,
+  palette,
+  tailwindSemanticColors,
+  themeColors,
+  themeCssVariables,
+} from './colors';
+export { motionTokens, softElevation } from './shadows';
+export { componentSizes, floatingNavbar, iconSize, radii, spacing, touchTarget } from './spacing';
+export { fontFamily, fontSize, fontWeight, letterSpacing } from './typography';
+export type {
+  ActivityAccentColors,
+  Palette,
+  SemanticColors,
+  ThemeColorScheme,
+  ThemeCssVariableName,
+  ThemeCssVariables,
+} from './colors';
+export type { MotionTokens, SoftElevationSet, SoftElevationStyle } from './shadows';
+export type { ComponentSizes, FloatingNavbarTokens, IconSize, Radii, Spacing } from './spacing';
+export type { FontFamily, FontSize, FontWeight, LetterSpacing } from './typography';
 
-/** Converts a numeric dp map into Tailwind's string-valued `px` map. */
 function toPx<T extends Record<string | number, number>>(scale: T): Record<keyof T, string> {
   const out = {} as Record<keyof T, string>;
   for (const key of Object.keys(scale) as (keyof T)[]) {
@@ -18,20 +35,33 @@ function toPx<T extends Record<string | number, number>>(scale: T): Record<keyof
   return out;
 }
 
+const sizePx = toPx(componentSizes);
+
 /**
  * Ready-made object for `tailwind.config.js` → `theme.extend`.
- * Kept as plain data so it works for NativeWind (mobile) and Tailwind (future web dashboard).
+ * Deliberately omits custom `fontFamily` overrides so React Native defaults to native OS fonts
+ * (`SF Pro` on iOS, `Roboto` on Android) with standard `font-normal` / `font-medium` / `font-semibold` / `font-bold` weights.
  */
 export const tailwindTheme = {
-  colors: { ...colors, palette },
+  colors: { ...tailwindSemanticColors, palette },
   spacing: toPx(spacing),
   borderRadius: toPx(radii),
-  fontFamily: {
-    sans: [...fontFamily.sans],
-    mono: [...fontFamily.mono],
+  height: sizePx,
+  width: {
+    chip: sizePx.chip,
+    'chart-bar': sizePx['chart-bar-width'],
+  },
+  minHeight: {
+    touch: `${touchTarget.comfortable}px`,
+    button: sizePx.button,
+    'button-lg': sizePx['button-lg'],
+    'chart-bar': sizePx['chart-bar-min'],
+  },
+  minWidth: {
+    touch: `${touchTarget.comfortable}px`,
+    chip: sizePx.chip,
   },
   fontSize,
   fontWeight,
-  minHeight: { touch: `${touchTarget.comfortable}px` },
-  minWidth: { touch: `${touchTarget.comfortable}px` },
+  letterSpacing,
 } as const;

@@ -46,7 +46,10 @@ export async function getOrCreateDeviceId(): Promise<string> {
   return generated;
 }
 
+export type DatabaseStatus = 'INITIALIZING' | 'READY' | 'ERROR';
+
 export interface DatabaseInitState {
+  status: DatabaseStatus;
   isReady: boolean;
   error: Error | null;
 }
@@ -76,8 +79,13 @@ export function useDatabaseInit(): DatabaseInitState {
     };
   }, [success]);
 
+  const combinedError = error ?? seedError;
+  const isReady = success && isSeeded;
+  const status: DatabaseStatus = combinedError ? 'ERROR' : isReady ? 'READY' : 'INITIALIZING';
+
   return {
-    isReady: success && isSeeded,
-    error: error ?? seedError,
+    status,
+    isReady,
+    error: combinedError,
   };
 }

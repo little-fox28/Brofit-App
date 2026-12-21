@@ -1,3 +1,4 @@
+import { DEFAULT_USER_PROFILE_ID, createDefaultUserProfileFields } from '@brofit/shared';
 import { count } from 'drizzle-orm';
 import type { ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
 import * as schema from './schema';
@@ -22,9 +23,33 @@ export const SEED_PROGRAM_IDS = {
   lowerHypertrophy: '22222222-2222-4222-8222-222222222202',
 } as const;
 
+export async function seedDefaultProfileIfEmpty(
+  db: ExpoSQLiteDatabase<typeof schema>,
+): Promise<void> {
+  const [existing] = await db.select({ total: count() }).from(schema.userProfiles);
+  if ((existing?.total ?? 0) > 0) {
+    return;
+  }
+
+  await db
+    .insert(schema.userProfiles)
+    .values({
+      id: DEFAULT_USER_PROFILE_ID,
+      createdAt: SEED_EPOCH_MS,
+      updatedAt: SEED_EPOCH_MS,
+      deletedAt: null,
+      syncStatus: 'PENDING',
+      ...createDefaultUserProfileFields(),
+    })
+    .onConflictDoNothing();
+}
+
 export async function seedStarterCatalogIfEmpty(
   db: ExpoSQLiteDatabase<typeof schema>,
 ): Promise<void> {
+  // Always ensure the default athlete profile exists independently (handles DB upgrades 0000 → 0001).
+  await seedDefaultProfileIfEmpty(db);
+
   const [existing] = await db.select({ total: count() }).from(schema.exercises);
   if ((existing?.total ?? 0) > 0) {
     return;
