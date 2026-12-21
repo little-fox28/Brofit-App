@@ -7,6 +7,7 @@ module.exports = {
   presets: [require('nativewind/preset')],
   darkMode: 'class',
   theme: {
+    // Uses native OS system fonts by default (SF Pro on iOS, Roboto on Android) — no custom UI fontFamily overrides.
     extend: tailwindTheme,
   },
   plugins: [],

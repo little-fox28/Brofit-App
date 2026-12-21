@@ -1,3 +1,66 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Brofit Design System CSS custom properties mirrored 1:1 from `@brofit/ui-tokens`.
+ *
+ * Light mode (`:root`):
+ *   Primary Pink #FF2D55 (on: #FFFFFF) | Bg #F2F2F7 | Surface #FFFFFF | Surface 2 #E5E5EA
+ *   Label #000000 | Secondary Label #6E6E73
+ *
+ * Dark mode (`.dark:root`):
+ *   Primary Pink #FF375F (on: #000000) | Bg #000000 | Surface #1C1C1E | Surface 2 #2C2C2E
+ *   Label #FFFFFF | Secondary Label #8E8E93
+ */
+@layer base {
+  :root {
+    --color-primary: 255 45 85;
+    --color-primary-on: 255 255 255;
+    --color-primary-muted: 255 229 234;
+    --color-background: 242 242 247;
+    --color-background-elevated: 255 255 255;
+    --color-background-sunken: 229 229 234;
+    --color-surface: 255 255 255;
+    --color-surface-secondary: 229 229 234;
+    --color-surface-border: 209 209 214;
+    --color-border: 209 209 214;
+    --color-border-subtle: 229 229 234;
+    --color-border-strong: 199 199 204;
+    --color-label: 0 0 0;
+    --color-label-secondary: 110 110 115;
+    --color-label-inverse: 255 255 255;
+    --color-activity-move: 255 59 48;
+    --color-activity-strength: 255 149 0;
+    --color-activity-completed: 52 199 89;
+    --color-activity-recovery: 0 199 190;
+    --color-activity-hydration: 50 173 230;
+    --color-activity-sleep: 88 86 214;
+    --color-activity-achievements: 255 45 85;
+  }
+
+  .dark:root {
+    --color-primary: 255 55 95;
+    --color-primary-on: 0 0 0;
+    --color-primary-muted: 61 18 28;
+    --color-background: 0 0 0;
+    --color-background-elevated: 28 28 30;
+    --color-background-sunken: 0 0 0;
+    --color-surface: 28 28 30;
+    --color-surface-secondary: 44 44 46;
+    --color-surface-border: 56 56 58;
+    --color-border: 56 56 58;
+    --color-border-subtle: 44 44 46;
+    --color-border-strong: 72 72 74;
+    --color-label: 255 255 255;
+    --color-label-secondary: 142 142 147;
+    --color-label-inverse: 0 0 0;
+    --color-activity-move: 255 69 58;
+    --color-activity-strength: 255 159 10;
+    --color-activity-completed: 48 209 88;
+    --color-activity-recovery: 99 230 226;
+    --color-activity-hydration: 100 210 255;
+    --color-activity-sleep: 94 92 230;
+    --color-activity-achievements: 255 55 95;
+  }
+}

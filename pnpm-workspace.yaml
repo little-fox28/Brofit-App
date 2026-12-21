@@ -11,3 +11,5 @@ allowBuilds:
   expo-sqlite: true
   skills: false
 
+minimumReleaseAgeExclude:
+  - react-i18next@18.0.4

@@ -1,4 +1,11 @@
-import type { Equipment, MuscleGroup, SyncStatus } from '@brofit/shared';
+import type {
+  Equipment,
+  ExperienceLevel,
+  FitnessGoal,
+  MuscleGroup,
+  SyncStatus,
+  TrainingEquipment,
+} from '@brofit/shared';
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
@@ -105,6 +112,24 @@ export const workoutSets = sqliteTable(
   ],
 );
 
+/** Offline-first athlete profile (single active row in Phase 1 MVP, syncable). */
+export const userProfiles = sqliteTable(
+  'user_profiles',
+  {
+    ...syncColumns(),
+    displayName: text('display_name').notNull(),
+    goal: text('goal').$type<FitnessGoal>().notNull(),
+    heightCm: real('height_cm').notNull(),
+    currentWeightKg: real('current_weight_kg').notNull(),
+    targetWeightKg: real('target_weight_kg').notNull(),
+    experienceLevel: text('experience_level').$type<ExperienceLevel>().notNull(),
+    weeklyTargetDays: integer('weekly_target_days').notNull(),
+    sessionDurationMin: integer('session_duration_min').notNull(),
+    equipment: text('equipment').$type<TrainingEquipment>().notNull(),
+  },
+  (t) => [index('idx_user_profiles_sync_status').on(t.syncStatus, t.updatedAt)],
+);
+
 /** Device-local cursor & device identity storage (never synced). */
 export const syncMeta = sqliteTable('sync_meta', {
   key: text('key').primaryKey(),
@@ -121,3 +146,5 @@ export type WorkoutSessionRow = typeof workoutSessions.$inferSelect;
 export type NewWorkoutSessionRow = typeof workoutSessions.$inferInsert;
 export type WorkoutSetRow = typeof workoutSets.$inferSelect;
 export type NewWorkoutSetRow = typeof workoutSets.$inferInsert;
+export type UserProfileRow = typeof userProfiles.$inferSelect;
+export type NewUserProfileRow = typeof userProfiles.$inferInsert;
