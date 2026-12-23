@@ -64,3 +64,6 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+# AI
+.ai/tasks/*
