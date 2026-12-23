@@ -31,3 +31,4 @@
 - **Approved Core Stack:** `@expo/ui`, `nativewind`, `expo-router`, `expo-sqlite` + Drizzle ORM, `expo-sqlite/kv-store`, `zustand`, `@tanstack/react-query`, `@shopify/flash-list`, `expo-image`, `expo-blur`, `expo-symbols`, `react-native-reanimated`, `zod`.
 - **Offline-First Rule:** Every workout/fitness database table MUST include `id` (UUID), `updated_at`, `deleted_at` (soft delete), and `sync_status` (`PENDING` | `SYNCED` | `FAILED`).
 - **Code Quality:** TypeScript `strict: true`. Never use `any`. Favor explicit, low-magic, readable code over clever abstractions.
+- **Living Architecture Docs:** Whenever the Solution Architect adds or modifies a SQLite/Drizzle table, `@brofit/shared` Zod schema, or NestJS API endpoint, they MUST automatically update the corresponding files and Mermaid diagrams in `docs/architecture/` in the same turn to keep documentation strictly in sync with the codebase.
