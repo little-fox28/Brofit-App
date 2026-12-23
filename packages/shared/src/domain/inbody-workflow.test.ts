@@ -125,8 +125,10 @@ describe('InBody offline, partial extraction, rotated resize, error recovery & b
 
       const evaluation = evaluateInBodyExtraction(lowConfidence);
       expect(evaluation.status).toBe('partial');
-      expect(evaluation.highlightedFields).toContain('fatControlKg');
-      expect(evaluation.canSaveDirectly).toBe(true);
+      if (evaluation.status !== 'invalid_image') {
+        expect(evaluation.highlightedFields).toContain('fatControlKg');
+        expect(evaluation.canSaveDirectly).toBe(true);
+      }
     });
 
     it('blocks direct save when required measuredAt or weightKg is missing', () => {
@@ -144,9 +146,11 @@ describe('InBody offline, partial extraction, rotated resize, error recovery & b
 
       const evaluation = evaluateInBodyExtraction(missingWeight);
       expect(evaluation.status).toBe('partial');
-      expect(evaluation.missingRequiredFields).toEqual(['weightKg']);
-      expect(evaluation.highlightedFields).toContain('weightKg');
-      expect(evaluation.canSaveDirectly).toBe(false);
+      if (evaluation.status !== 'invalid_image') {
+        expect(evaluation.missingRequiredFields).toEqual(['weightKg']);
+        expect(evaluation.highlightedFields).toContain('weightKg');
+        expect(evaluation.canSaveDirectly).toBe(false);
+      }
     });
 
     it('classifies an all-14-null extraction as INVALID_INBODY_IMAGE', () => {

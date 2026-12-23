@@ -11,7 +11,8 @@ import {
   inbodyScanRequestSchema,
 } from './inbody';
 
-const VALID_BASE64_JPEG = Buffer.from('fake-jpeg-bytes').toString('base64');
+// Base64 encoding of "fake-jpeg-bytes" (pure JS literal; @brofit/shared stays runtime-agnostic).
+const VALID_BASE64_JPEG = 'ZmFrZS1qcGVnLWJ5dGVz';
 
 const VALID_CONFIDENCE_ALL_HIGH = {
   measuredAt: 'high',
