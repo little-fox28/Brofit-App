@@ -41,4 +41,5 @@ export const queryKeys = {
   workoutHistory: ['workouts', 'history'] as const,
   syncSummary: ['sync', 'summary'] as const,
   profile: ['profile'] as const,
+  inbodyRecords: ['inbody', 'records'] as const,
 } as const;

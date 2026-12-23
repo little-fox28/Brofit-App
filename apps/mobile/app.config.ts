@@ -62,6 +62,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-localization',
     'expo-font',
     'expo-splash-screen',
+    [
+      'expo-image-picker',
+      {
+        photosPermission: 'Allow Brofit to select InBody sheets from your photo library.',
+        cameraPermission: 'Allow Brofit to photograph your InBody sheet.',
+      },
+    ],
     // Phase 2 (EAS dev build) native plugins go here, e.g. health / background tasks.
   ],
   experiments: {
