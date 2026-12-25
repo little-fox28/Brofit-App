@@ -1,5 +1,6 @@
 import type { InBodyScanRequest } from '@brofit/shared';
 import { Module } from '@nestjs/common';
+import { InBodyVisionProviderFactory } from './inbody-vision.factory.js';
 import {
   INBODY_VISION_PROVIDER,
   InBodyVisionUnavailableError,
@@ -9,10 +10,6 @@ import {
 import { InBodyController } from './inbody.controller.js';
 import { InBodyService } from './inbody.service.js';
 
-/**
- * Safe default provider bound until concrete Vision LLM adapters (Gemini / Local AI)
- * are wired via `InBodyVisionProviderFactory` in Wave 3.
- */
 class UnconfiguredInBodyVisionProvider implements InBodyVisionProvider {
   extractFromImage(_request: InBodyScanRequest): Promise<VisionExtractionResult> {
     return Promise.reject(
@@ -29,9 +26,10 @@ class UnconfiguredInBodyVisionProvider implements InBodyVisionProvider {
     {
       provide: INBODY_VISION_PROVIDER,
       useClass: UnconfiguredInBodyVisionProvider,
+      useFactory: (): InBodyVisionProvider => InBodyVisionProviderFactory.create(process.env),
     },
     InBodyService,
   ],
   exports: [InBodyService, INBODY_VISION_PROVIDER],
 })
-export class InBodyModule {}
+export class InBodyModule { }

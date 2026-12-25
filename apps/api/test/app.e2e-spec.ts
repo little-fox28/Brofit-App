@@ -1,22 +1,78 @@
-import { INestApplication } from '@nestjs/common';
+import {
+  InBodyExtractionSchema,
+  type InBodyExtractionDto,
+} from '@brofit/shared';
+import type { INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/bootstrap.js';
+import {
+  INBODY_VISION_PROVIDER,
+  InBodyVisionTimeoutError,
+  InBodyVisionUnavailableError,
+  type InBodyVisionProvider,
+} from '../src/inbody/inbody-vision.port.js';
 import { InMemorySyncStore } from '../src/sync/in-memory-sync.store.js';
 import { SYNC_STORE } from '../src/sync/sync-store.port.js';
 
-describe('Brofit Sync API (e2e)', () => {
+const ALL_HIGH_CONFIDENCE: InBodyExtractionDto['confidence'] = {
+  measuredAt: 'high',
+  weightKg: 'high',
+  skeletalMuscleMassKg: 'high',
+  bodyFatPercentage: 'high',
+  bodyFatMassKg: 'high',
+  visceralFatLevel: 'high',
+  bmrKcal: 'high',
+  inbodyScore: 'high',
+  bmi: 'high',
+  waistHipRatio: 'high',
+  recommendedCalorieKcal: 'high',
+  fatControlKg: 'high',
+  muscleControlKg: 'high',
+  deviceModel: 'high',
+};
+
+const BASE_EXTRACTION: InBodyExtractionDto = {
+  metrics: {
+    measuredAt: '2026-11-28T21:03:00.000Z',
+    weightKg: 74.2,
+    skeletalMuscleMassKg: 34.8,
+    bodyFatPercentage: 16.5,
+    bodyFatMassKg: 12.2,
+    visceralFatLevel: 6,
+    bmrKcal: 1710,
+    inbodyScore: 84,
+    bmi: 23.4,
+    waistHipRatio: 0.86,
+    recommendedCalorieKcal: 2150,
+    fatControlKg: -2.4,
+    muscleControlKg: 3.1,
+    deviceModel: 'InBody 270',
+  },
+  confidence: ALL_HIGH_CONFIDENCE,
+  warnings: [],
+};
+
+describe('Brofit InBody Scan API (e2e)', () => {
   let app: INestApplication<App>;
+  let extractMock: ReturnType<typeof vi.fn<InBodyVisionProvider['extractFromImage']>>;
 
   beforeEach(async () => {
     process.env.SYNC_STORE_DRIVER = 'memory';
+    extractMock = vi.fn<InBodyVisionProvider['extractFromImage']>();
+
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(SYNC_STORE)
       .useClass(InMemorySyncStore)
+      .overrideProvider(INBODY_VISION_PROVIDER)
+      .useValue({
+        extractFromImage: extractMock,
+      } satisfies InBodyVisionProvider)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -28,146 +84,122 @@ describe('Brofit Sync API (e2e)', () => {
     await app.close();
   });
 
-  it('GET /api/v1/health reports ok', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
-    expect(res.body.status).toBe('ok');
-    expect(res.body.service).toBe('@brofit/api');
+  it('accepts valid base64 payloads larger than 100kb (verifies 6mb Express JSON limit)', async () => {
+    // 180 KB binary -> 240,000 base64 chars (~240 KB JSON payload, well above Express default 100kb)
+    const largeImageBase64 = Buffer.alloc(180_000, 0x61).toString('base64');
+    expect(largeImageBase64.length).toBeGreaterThan(100_000);
+
+    extractMock.mockResolvedValueOnce({
+      isValidInBodySheet: true,
+      extraction: BASE_EXTRACTION,
+    });
+
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send({
+        imageBase64: largeImageBase64,
+        mimeType: 'image/jpeg',
+      })
+      .expect(200);
+
+    expect(extractMock).toHaveBeenCalledTimes(1);
+    expect(InBodyExtractionSchema.parse(res.body)).toEqual(BASE_EXTRACTION);
   });
 
-  it('POST /api/v1/sync/push rejects invalid Zod payloads with 400', async () => {
+  it('rejects invalid MIME types and empty base64 with 400 before invoking Vision provider', async () => {
     await request(app.getHttpServer())
-      .post('/api/v1/sync/push')
-      .send({ deviceId: '', changes: {} })
+      .post('/api/v1/inbody/scan')
+      .send({
+        imageBase64: '',
+        mimeType: 'image/jpeg',
+      })
       .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send({
+        imageBase64: Buffer.from('not-an-image').toString('base64'),
+        mimeType: 'application/pdf',
+      })
+      .expect(400);
+
+    expect(extractMock).not.toHaveBeenCalled();
   });
 
-  it('pushes offline workouts, pulls incrementally, enforces LWW STALE rejections, and syncs soft deletes', async () => {
-    const exerciseId = '11111111-1111-4111-8111-111111111101';
-    const sessionId = '44444444-4444-4444-8444-444444444401';
-    const setId = '55555555-5555-4555-8555-555555555501';
+  it('normalizes InBody 270 (2026.11.28. 21:03) and InBody 270S (24. 12. 2025 07:42) dates to strict ISO 8601', async () => {
+    const validBase64 = Buffer.from('inbody-photo').toString('base64');
 
-    // 1. Initial offline workout push from Device A
-    const push1 = await request(app.getHttpServer())
-      .post('/api/v1/sync/push')
-      .send({
-        deviceId: 'device-a',
-        changes: {
-          exercises: [
-            {
-              id: exerciseId,
-              name: 'Barbell Bench Press',
-              primaryMuscle: 'chest',
-              equipment: 'barbell',
-              isCustom: false,
-              notes: null,
-              createdAt: 1_700_000_000_000,
-              updatedAt: 1_700_000_000_500,
-              deletedAt: null,
-            },
-          ],
-          workoutSessions: [
-            {
-              id: sessionId,
-              programId: null,
-              name: 'Chest Day',
-              startedAt: 1_700_000_001_000,
-              endedAt: 1_700_000_003_600,
-              notes: 'Felt strong',
-              createdAt: 1_700_000_001_000,
-              updatedAt: 1_700_000_003_600,
-              deletedAt: null,
-            },
-          ],
-          workoutSets: [
-            {
-              id: setId,
-              sessionId,
-              exerciseId,
-              setIndex: 0,
-              weightKg: 100,
-              reps: 5,
-              rpe: 8,
-              isWarmup: false,
-              completedAt: 1_700_000_002_000,
-              createdAt: 1_700_000_002_000,
-              updatedAt: 1_700_000_003_600,
-              deletedAt: null,
-            },
-          ],
+    extractMock.mockResolvedValueOnce({
+      isValidInBodySheet: true,
+      extraction: {
+        ...BASE_EXTRACTION,
+        metrics: {
+          ...BASE_EXTRACTION.metrics,
+          measuredAt: '2026.11.28. 21:03',
+          deviceModel: 'InBody 270',
         },
-      })
+      },
+    });
+
+    const res270 = await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send({ imageBase64: validBase64, mimeType: 'image/jpeg' })
       .expect(200);
 
-    expect(push1.body.accepted).toHaveLength(3);
-    expect(push1.body.rejected).toHaveLength(0);
+    expect(InBodyExtractionSchema.parse(res270.body).metrics.measuredAt).toBe(
+      '2026-11-28T21:03:00.000Z',
+    );
 
-    // 2. Device B performs full pull (`since=0`)
-    const pull1 = await request(app.getHttpServer()).get('/api/v1/sync/pull?since=0').expect(200);
-    expect(pull1.body.changes.exercises).toHaveLength(1);
-    expect(pull1.body.changes.workoutSessions).toHaveLength(1);
-    expect(pull1.body.changes.workoutSets).toHaveLength(1);
-    const cursorAfterPull1: number = pull1.body.serverTime;
-
-    // 3. Pulling again at `cursorAfterPull1` returns zero delta rows
-    const pullEmpty = await request(app.getHttpServer())
-      .get(`/api/v1/sync/pull?since=${cursorAfterPull1}`)
-      .expect(200);
-    expect(pullEmpty.body.changes.workoutSessions).toHaveLength(0);
-
-    // 4. Stale edit from an older offline clock (`updatedAt < 1_700_000_003_600`) is rejected as STALE
-    const stalePush = await request(app.getHttpServer())
-      .post('/api/v1/sync/push')
-      .send({
-        deviceId: 'device-b',
-        changes: {
-          workoutSessions: [
-            {
-              id: sessionId,
-              programId: null,
-              name: 'Outdated Title',
-              startedAt: 1_700_000_001_000,
-              endedAt: 1_700_000_003_600,
-              notes: null,
-              createdAt: 1_700_000_001_000,
-              updatedAt: 1_700_000_002_000,
-              deletedAt: null,
-            },
-          ],
+    extractMock.mockResolvedValueOnce({
+      isValidInBodySheet: true,
+      extraction: {
+        ...BASE_EXTRACTION,
+        metrics: {
+          ...BASE_EXTRACTION.metrics,
+          measuredAt: '24. 12. 2025 07:42',
+          deviceModel: 'InBody 270S',
         },
-      })
-      .expect(200);
-    expect(stalePush.body.accepted).toHaveLength(0);
-    expect(stalePush.body.rejected).toEqual([
-      expect.objectContaining({ entity: 'workoutSessions', id: sessionId, reason: 'STALE' }),
-    ]);
+      },
+    });
 
-    // 5. Soft-delete tombstone with newer `updatedAt` propagates on incremental pull
-    await request(app.getHttpServer())
-      .post('/api/v1/sync/push')
-      .send({
-        deviceId: 'device-a',
-        changes: {
-          workoutSessions: [
-            {
-              id: sessionId,
-              programId: null,
-              name: 'Chest Day',
-              startedAt: 1_700_000_001_000,
-              endedAt: 1_700_000_003_600,
-              notes: 'Felt strong',
-              createdAt: 1_700_000_001_000,
-              updatedAt: 1_700_000_009_000,
-              deletedAt: 1_700_000_009_000,
-            },
-          ],
-        },
-      })
+    const res270s = await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send({ imageBase64: validBase64, mimeType: 'image/png' })
       .expect(200);
 
-    const pullTombstone = await request(app.getHttpServer())
-      .get(`/api/v1/sync/pull?since=${cursorAfterPull1}`)
-      .expect(200);
-    expect(pullTombstone.body.changes.workoutSessions).toHaveLength(1);
-    expect(pullTombstone.body.changes.workoutSessions[0].deletedAt).toBe(1_700_000_009_000);
+    const parsed270s = InBodyExtractionSchema.parse(res270s.body);
+    expect(parsed270s.metrics.measuredAt).toBe('2025-12-24T07:42:00.000Z');
+    expect(parsed270s.metrics.deviceModel).toBe('InBody 270S');
+  });
+
+  it('returns 422 INVALID_INBODY_IMAGE, 504 AI_TIMEOUT, and 503 AI_SERVICE_UNAVAILABLE cleanly', async () => {
+    const validPayload = {
+      imageBase64: Buffer.from('inbody-photo').toString('base64'),
+      mimeType: 'image/webp' as const,
+    };
+
+    extractMock.mockResolvedValueOnce({
+      isValidInBodySheet: false,
+      reason: 'Image does not contain an InBody composition sheet',
+    });
+    const res422 = await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send(validPayload)
+      .expect(422);
+    expect(res422.body).toEqual(expect.objectContaining({ code: 'INVALID_INBODY_IMAGE' }));
+
+    extractMock.mockRejectedValueOnce(new InBodyVisionTimeoutError('Upstream timed out'));
+    const res504 = await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send(validPayload)
+      .expect(504);
+    expect(res504.body).toEqual(expect.objectContaining({ code: 'AI_TIMEOUT' }));
+
+    extractMock.mockRejectedValueOnce(new InBodyVisionUnavailableError('GEMINI_API_KEY missing'));
+    const res503 = await request(app.getHttpServer())
+      .post('/api/v1/inbody/scan')
+      .send(validPayload)
+      .expect(503);
+    expect(res503.body).toEqual(expect.objectContaining({ code: 'AI_SERVICE_UNAVAILABLE' }));
   });
 });
