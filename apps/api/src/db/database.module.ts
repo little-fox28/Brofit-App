@@ -1,14 +1,13 @@
 import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import { getApiEnv } from '../config/env.js';
 import * as schema from './schema.js';
 
 export const PG_POOL = Symbol('PG_POOL');
 export const DRIZZLE_DB = Symbol('DRIZZLE_DB');
 
 export type ApiDatabase = NodePgDatabase<typeof schema>;
-
-const DEFAULT_DATABASE_URL = 'postgresql://brofit:brofit@localhost:5432/brofit';
 
 @Injectable()
 class DatabaseLifecycle implements OnApplicationShutdown {
@@ -27,11 +26,12 @@ class DatabaseLifecycle implements OnApplicationShutdown {
     {
       provide: PG_POOL,
       useFactory: (): pg.Pool | null => {
-        if (process.env.SYNC_STORE_DRIVER === 'memory') {
+        const env = getApiEnv();
+        if (env.syncStoreDriver === 'memory') {
           return null;
         }
         return new pg.Pool({
-          connectionString: process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL,
+          connectionString: env.databaseUrl,
           max: 10,
         });
       },
