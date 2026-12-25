@@ -121,6 +121,7 @@ export const userProfiles = sqliteTable(
     goal: text('goal').$type<FitnessGoal>().notNull(),
     heightCm: real('height_cm').notNull(),
     currentWeightKg: real('current_weight_kg').notNull(),
+    weightUpdatedAt: integer('weight_updated_at'),
     targetWeightKg: real('target_weight_kg').notNull(),
     experienceLevel: text('experience_level').$type<ExperienceLevel>().notNull(),
     weeklyTargetDays: integer('weekly_target_days').notNull(),
@@ -128,6 +129,32 @@ export const userProfiles = sqliteTable(
     equipment: text('equipment').$type<TrainingEquipment>().notNull(),
   },
   (t) => [index('idx_user_profiles_sync_status').on(t.syncStatus, t.updatedAt)],
+);
+
+/** Offline-first InBody body composition scans (14 metric fields + sync columns). */
+export const inbodyRecords = sqliteTable(
+  'inbody_records',
+  {
+    ...syncColumns(),
+    measuredAt: integer('measured_at').notNull(),
+    weightKg: real('weight_kg').notNull(),
+    skeletalMuscleMassKg: real('skeletal_muscle_mass_kg'),
+    bodyFatPercentage: real('body_fat_percentage'),
+    bodyFatMassKg: real('body_fat_mass_kg'),
+    visceralFatLevel: integer('visceral_fat_level'),
+    bmrKcal: integer('bmr_kcal'),
+    inbodyScore: integer('inbody_score'),
+    bmi: real('bmi'),
+    waistHipRatio: real('waist_hip_ratio'),
+    recommendedCalorieKcal: integer('recommended_calorie_kcal'),
+    fatControlKg: real('fat_control_kg'),
+    muscleControlKg: real('muscle_control_kg'),
+    deviceModel: text('device_model'),
+  },
+  (t) => [
+    index('idx_inbody_records_measured_at').on(t.measuredAt),
+    index('idx_inbody_records_sync_status').on(t.syncStatus, t.updatedAt),
+  ],
 );
 
 /** Device-local cursor & device identity storage (never synced). */
@@ -148,3 +175,5 @@ export type WorkoutSetRow = typeof workoutSets.$inferSelect;
 export type NewWorkoutSetRow = typeof workoutSets.$inferInsert;
 export type UserProfileRow = typeof userProfiles.$inferSelect;
 export type NewUserProfileRow = typeof userProfiles.$inferInsert;
+export type InBodyRecordRow = typeof inbodyRecords.$inferSelect;
+export type NewInBodyRecordRow = typeof inbodyRecords.$inferInsert;

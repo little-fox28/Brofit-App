@@ -27,6 +27,7 @@ export async function getActiveUserProfile(): Promise<UserProfileRow> {
     updatedAt: now,
     deletedAt: null,
     syncStatus: 'PENDING',
+    weightUpdatedAt: null,
     ...defaults,
   };
 

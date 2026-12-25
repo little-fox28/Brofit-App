@@ -39,6 +39,7 @@ export async function seedDefaultProfileIfEmpty(
       updatedAt: SEED_EPOCH_MS,
       deletedAt: null,
       syncStatus: 'PENDING',
+      weightUpdatedAt: null,
       ...createDefaultUserProfileFields(),
     })
     .onConflictDoNothing();
