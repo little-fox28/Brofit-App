@@ -3,17 +3,28 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export type SyncStoreDriver = 'postgres' | 'memory';
+export type InBodyProvider = 'local_2step' | 'gemini';
+/** @deprecated Legacy single-step driver retained until Wave 3B completes factory migration. */
 export type InBodyVisionDriver = 'gemini' | 'local';
 
 export interface ApiEnvConfig {
   readonly port: number;
   readonly databaseUrl: string;
   readonly syncStoreDriver: SyncStoreDriver;
-  readonly inbodyVisionDriver: InBodyVisionDriver;
+  readonly inbodyProvider: InBodyProvider;
+  readonly ocrServiceUrl: string;
+  readonly ollamaBaseUrl: string;
+  readonly ollamaModel: string;
+  readonly ollamaKeepAlive: string;
   readonly geminiApiKey: string | undefined;
   readonly geminiModel: string;
+  /** @deprecated Retained during Wave 2 for backward compatibility until Wave 3B factory refactor. */
+  readonly inbodyVisionDriver: InBodyVisionDriver;
+  /** @deprecated Retained during Wave 2 for backward compatibility until Wave 3B factory refactor. */
   readonly localAiBaseUrl: string;
+  /** @deprecated Retained during Wave 2 for backward compatibility until Wave 3B factory refactor. */
   readonly localAiModel: string;
+  /** @deprecated Retained during Wave 2 for backward compatibility until Wave 3B factory refactor. */
   readonly localAiApiKey: string | undefined;
 }
 
@@ -107,7 +118,9 @@ function readRequiredString(
 ): string {
   const value = readOptionalString(key, runtimeEnv, fileDefaults);
   if (!value) {
-    throw new Error(`[Brofit API Env] Missing required environment variable "${key}". Check apps/api/.env or apps/api/.env.example.`);
+    throw new Error(
+      `[Brofit API Env] Missing required environment variable "${key}". Check apps/api/.env or apps/api/.env.example.`,
+    );
   }
   return value;
 }
@@ -119,7 +132,9 @@ function readPort(
   const raw = readRequiredString('PORT', runtimeEnv, fileDefaults);
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-    throw new Error(`[Brofit API Env] Invalid PORT "${raw}". Expected an integer between 1 and 65535.`);
+    throw new Error(
+      `[Brofit API Env] Invalid PORT "${raw}". Expected an integer between 1 and 65535.`,
+    );
   }
   return parsed;
 }
@@ -132,7 +147,22 @@ function readSyncStoreDriver(
   if (raw === 'postgres' || raw === 'memory') {
     return raw;
   }
-  throw new Error(`[Brofit API Env] Invalid SYNC_STORE_DRIVER "${raw}". Expected "postgres" or "memory".`);
+  throw new Error(
+    `[Brofit API Env] Invalid SYNC_STORE_DRIVER "${raw}". Expected "postgres" or "memory".`,
+  );
+}
+
+function readInBodyProvider(
+  runtimeEnv: NodeJS.ProcessEnv,
+  fileDefaults: Readonly<Record<string, string>>,
+): InBodyProvider {
+  const raw = readRequiredString('INBODY_PROVIDER', runtimeEnv, fileDefaults);
+  if (raw === 'local_2step' || raw === 'gemini') {
+    return raw;
+  }
+  throw new Error(
+    `[Brofit API Env] Invalid INBODY_PROVIDER "${raw}". Expected "local_2step" or "gemini".`,
+  );
 }
 
 function readInBodyVisionDriver(
@@ -143,7 +173,9 @@ function readInBodyVisionDriver(
   if (raw === 'gemini' || raw === 'local') {
     return raw;
   }
-  throw new Error(`[Brofit API Env] Invalid INBODY_VISION_DRIVER "${raw}". Expected "gemini" or "local".`);
+  throw new Error(
+    `[Brofit API Env] Invalid INBODY_VISION_DRIVER "${raw}". Expected "gemini" or "local".`,
+  );
 }
 
 /**
@@ -161,9 +193,14 @@ export function getApiEnv(runtimeEnv: NodeJS.ProcessEnv = process.env): ApiEnvCo
     port: readPort(runtimeEnv, fileDefaults),
     databaseUrl: readRequiredString('DATABASE_URL', runtimeEnv, fileDefaults),
     syncStoreDriver: readSyncStoreDriver(runtimeEnv, fileDefaults),
-    inbodyVisionDriver: readInBodyVisionDriver(runtimeEnv, fileDefaults),
+    inbodyProvider: readInBodyProvider(runtimeEnv, fileDefaults),
+    ocrServiceUrl: readRequiredString('OCR_SERVICE_URL', runtimeEnv, fileDefaults),
+    ollamaBaseUrl: readRequiredString('OLLAMA_BASE_URL', runtimeEnv, fileDefaults),
+    ollamaModel: readRequiredString('OLLAMA_MODEL', runtimeEnv, fileDefaults),
+    ollamaKeepAlive: readRequiredString('OLLAMA_KEEP_ALIVE', runtimeEnv, fileDefaults),
     geminiApiKey: readOptionalString('GEMINI_API_KEY', runtimeEnv, fileDefaults),
     geminiModel: readRequiredString('GEMINI_MODEL', runtimeEnv, fileDefaults),
+    inbodyVisionDriver: readInBodyVisionDriver(runtimeEnv, fileDefaults),
     localAiBaseUrl: readRequiredString('LOCAL_AI_BASE_URL', runtimeEnv, fileDefaults),
     localAiModel: readRequiredString('LOCAL_AI_MODEL', runtimeEnv, fileDefaults),
     localAiApiKey: readOptionalString('LOCAL_AI_API_KEY', runtimeEnv, fileDefaults),
