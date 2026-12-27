@@ -14,9 +14,12 @@ function resolveDefaultDevApiUrl(): string {
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri && Platform.OS !== 'web') {
     const lanHost = hostUri.split(':')[0];
-    if (lanHost) {
+    if (lanHost && lanHost !== 'localhost' && lanHost !== '127.0.0.1') {
       return `http://${lanHost}:3000`;
     }
+  }
+  if (Platform.OS === 'android') {
+    return 'http://10.0.2.2:3000';
   }
   return 'http://localhost:3000';
 }

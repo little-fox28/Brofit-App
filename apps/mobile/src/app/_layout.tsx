@@ -78,6 +78,25 @@ function RootNavigator(): React.JSX.Element | null {
           headerTitleAlign: 'center',
         }}
       />
+      <Stack.Screen
+        name="inbody-review"
+        options={{
+          headerShown: true,
+          title: t('inbody.review.title'),
+          headerBackTitle: t('navigation.profile'),
+          headerTintColor: colors.primary.DEFAULT,
+          headerTitleStyle: {
+            fontSize: 17,
+            fontWeight: '600',
+            color: colors.label.DEFAULT,
+          },
+          headerStyle: {
+            backgroundColor: colors.background.DEFAULT,
+          },
+          headerShadowVisible: false,
+          headerTitleAlign: 'center',
+        }}
+      />
     </Stack>
   );
 }

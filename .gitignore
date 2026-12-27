@@ -67,3 +67,6 @@ desktop.ini
 
 # AI
 .ai/tasks/*
+
+# Demo
+apps/demo

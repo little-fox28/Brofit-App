@@ -60,10 +60,14 @@ export async function updateUserProfile(
   });
 
   const updatedAt = Date.now();
+  const nextWeightUpdatedAt =
+    patch.currentWeightKg !== undefined ? updatedAt : current.weightUpdatedAt;
+
   await db
     .update(userProfiles)
     .set({
       ...validated,
+      weightUpdatedAt: nextWeightUpdatedAt,
       updatedAt,
       syncStatus: 'PENDING',
     })
@@ -72,6 +76,7 @@ export async function updateUserProfile(
   return {
     ...current,
     ...validated,
+    weightUpdatedAt: nextWeightUpdatedAt,
     updatedAt,
     syncStatus: 'PENDING',
   };

@@ -9,6 +9,8 @@ import {
   SegmentedControl,
   SoftCard,
 } from '@/components/ui';
+import { InBodyScanOverlay } from '@/features/inbody/components/inbody-scan-overlay';
+import { useInBodyScanner } from '@/features/inbody/use-inbody-scanner';
 import { hapticLight } from '@/lib/haptics';
 import { usePreferencesStore } from '@/lib/preferences/preferences.store';
 import { useAppTheme } from '@/providers/theme-provider';
@@ -136,6 +138,79 @@ const TactileCircleButton = React.memo(function TactileCircleButton({
 
 TactileCircleButton.displayName = 'TactileCircleButton';
 
+interface TactileScanTriggerProps {
+  label: string;
+  accessibilityLabel: string;
+  disabled?: boolean;
+  onPress: () => void;
+}
+
+/**
+ * Trailing `BODY METRICS` section action (`[Scan Icon] Scan InBody`).
+ * UI-thread `scale: 0.97` tactile feedback, `hitSlop` >= 44x44pt touch target, zero drop shadow.
+ */
+const TactileScanTrigger = React.memo(function TactileScanTrigger({
+  label,
+  accessibilityLabel,
+  disabled = false,
+  onPress,
+}: TactileScanTriggerProps): React.JSX.Element {
+  const { colors } = useAppTheme();
+  const pressScale = useSharedValue(1);
+
+  const triggerPress = useCallback(() => {
+    if (disabled) return;
+    void hapticLight();
+    onPress();
+  }, [disabled, onPress]);
+
+  const tapGesture = useMemo(
+    () =>
+      Gesture.Tap()
+        .enabled(!disabled)
+        .maxDistance(10)
+        .hitSlop({ top: 12, bottom: 12, left: 12, right: 12 })
+        .onBegin(() => {
+          'worklet';
+          pressScale.value = withSpring(PRESS_SCALE, PRESS_SPRING);
+        })
+        .onEnd((_event, success) => {
+          'worklet';
+          if (success) {
+            scheduleOnRN(triggerPress);
+          }
+        })
+        .onFinalize(() => {
+          'worklet';
+          pressScale.value = withSpring(1, PRESS_SPRING);
+        }),
+    [disabled, pressScale, triggerPress],
+  );
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+  }));
+
+  return (
+    <GestureDetector gesture={tapGesture}>
+      <Animated.View
+        accessible
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        accessibilityLabel={accessibilityLabel}
+        hitSlop={12}
+        style={animatedStyle}
+        className="flex-row items-center gap-1.5 py-1 px-2"
+      >
+        <PlatformIcon name="scan" size="sm" color={colors.primary.DEFAULT} weight="medium" />
+        <Text className="font-medium text-sm text-primary">{label}</Text>
+      </Animated.View>
+    </GestureDetector>
+  );
+});
+
+TactileScanTrigger.displayName = 'TactileScanTrigger';
+
 interface MetricStatProps {
   label: string;
   value: string;
@@ -177,6 +252,26 @@ export function ProfileScreen(): React.JSX.Element {
 
   const { data: profileData } = useUserProfileQuery();
   const updateProfile = useUpdateUserProfileMutation();
+  const {
+    isScanning,
+    sourceSheetVisible,
+    openScanEntry,
+    closeSourceSheet,
+    pickFromSource,
+    cancelScan,
+  } = useInBodyScanner();
+
+  const handleOpenScan = useCallback(() => {
+    void openScanEntry();
+  }, [openScanEntry]);
+
+  const handlePickCamera = useCallback(() => {
+    void pickFromSource('camera');
+  }, [pickFromSource]);
+
+  const handlePickLibrary = useCallback(() => {
+    void pickFromSource('library');
+  }, [pickFromSource]);
 
   const profile = useMemo(
     () => profileData ?? createDefaultUserProfileFields(),
@@ -426,9 +521,17 @@ export function ProfileScreen(): React.JSX.Element {
 
         {/* Body Metrics Section */}
         <View>
-          <Text className="ml-4 mb-2 font-medium text-section uppercase text-label-secondary">
-            {t('profile.bodyMetrics.title')}
-          </Text>
+          <View className="ml-4 mr-2 mb-2 flex-row items-center justify-between gap-2">
+            <Text className="font-medium text-section uppercase text-label-secondary">
+              {t('profile.bodyMetrics.title')}
+            </Text>
+            <TactileScanTrigger
+              label={t('inbody.scanButton')}
+              accessibilityLabel={t('inbody.scanButtonA11y')}
+              disabled={isScanning}
+              onPress={handleOpenScan}
+            />
+          </View>
 
           <SoftCard
             onPress={openMetricsSheet}
@@ -745,6 +848,52 @@ export function ProfileScreen(): React.JSX.Element {
           ))}
         </View>
       </BottomSheetModal>
+
+      {/* Android / Web InBody Source Picker Sheet */}
+      <BottomSheetModal
+        visible={sourceSheetVisible}
+        title={t('inbody.actionSheetTitle')}
+        closeAccessibilityLabel={t('common.close')}
+        onClose={closeSourceSheet}
+      >
+        <View className="rounded-tile bg-surface-secondary overflow-hidden">
+          <InsetRow
+            label={t('inbody.takePhoto')}
+            onPress={handlePickCamera}
+            rightAccessory={
+              <PlatformIcon
+                name="camera"
+                size="md"
+                color={colors.primary.DEFAULT}
+                weight="regular"
+              />
+            }
+          />
+          <InsetDivider />
+          <InsetRow
+            label={t('inbody.chooseFromLibrary')}
+            onPress={handlePickLibrary}
+            rightAccessory={
+              <PlatformIcon
+                name="photo"
+                size="md"
+                color={colors.primary.DEFAULT}
+                weight="regular"
+              />
+            }
+          />
+        </View>
+        <Button label={t('common.cancel')} variant="secondary" onPress={closeSourceSheet} />
+      </BottomSheetModal>
+
+      {/* In-Flight AI Extraction Loading Overlay */}
+      <InBodyScanOverlay
+        visible={isScanning}
+        title={t('inbody.loadingTitle')}
+        subtitle={t('inbody.loadingSubtitle')}
+        cancelLabel={t('common.cancel')}
+        onCancel={cancelScan}
+      />
     </SafeAreaView>
   );
 }

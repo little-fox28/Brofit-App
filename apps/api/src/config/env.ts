@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,9 @@ const API_ROOT_DIR = resolve(CURRENT_DIR, '..', '..');
 const ENV_FILE_PATH = resolve(API_ROOT_DIR, '.env');
 const ENV_EXAMPLE_PATH = resolve(API_ROOT_DIR, '.env.example');
 
-let cachedFileDefaults: Readonly<Record<string, string>> | null = null;
+let cachedProdFileDefaults: Readonly<Record<string, string>> | null = null;
+let cachedEnvMtimeMs: number | null = null;
+let cachedExampleDefaults: Readonly<Record<string, string>> | null = null;
 
 function parseDotEnvContent(content: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -55,16 +57,25 @@ function readEnvFileIfExists(filePath: string): Record<string, string> {
   return parseDotEnvContent(readFileSync(filePath, 'utf8'));
 }
 
-function getFileBackedDefaults(): Readonly<Record<string, string>> {
-  if (cachedFileDefaults) {
-    return cachedFileDefaults;
+function getFileBackedDefaults(includeDotEnvFile: boolean): Readonly<Record<string, string>> {
+  if (!includeDotEnvFile) {
+    if (!cachedExampleDefaults) {
+      cachedExampleDefaults = readEnvFileIfExists(ENV_EXAMPLE_PATH);
+    }
+    return cachedExampleDefaults;
+  }
+
+  const currentEnvMtimeMs = existsSync(ENV_FILE_PATH) ? statSync(ENV_FILE_PATH).mtimeMs : null;
+  if (cachedProdFileDefaults && cachedEnvMtimeMs === currentEnvMtimeMs) {
+    return cachedProdFileDefaults;
   }
   // Precedence for file-based values: `.env` overrides `.env.example` defaults.
-  cachedFileDefaults = {
+  cachedEnvMtimeMs = currentEnvMtimeMs;
+  cachedProdFileDefaults = {
     ...readEnvFileIfExists(ENV_EXAMPLE_PATH),
     ...readEnvFileIfExists(ENV_FILE_PATH),
   };
-  return cachedFileDefaults;
+  return cachedProdFileDefaults;
 }
 
 function readRawValue(
@@ -144,7 +155,7 @@ function readInBodyVisionDriver(
  *  3. `apps/api/.env.example` (committed non-secret defaults)
  */
 export function getApiEnv(runtimeEnv: NodeJS.ProcessEnv = process.env): ApiEnvConfig {
-  const fileDefaults = getFileBackedDefaults();
+  const fileDefaults = getFileBackedDefaults(runtimeEnv === process.env);
 
   return {
     port: readPort(runtimeEnv, fileDefaults),

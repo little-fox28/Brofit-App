@@ -29,6 +29,9 @@ const SYMBOL_MAP = {
   sync: { ios: 'arrow.triangle.2.circlepath', android: 'sync', web: 'sync' },
   edit: { ios: 'pencil', android: 'edit', web: 'edit' },
   sliders: { ios: 'slider.vertical.3', android: 'instant_mix', web: 'instant_mix' },
+  scan: { ios: 'doc.viewfinder', android: 'document_scanner', web: 'document_scanner' },
+  camera: { ios: 'camera', android: 'photo_camera', web: 'photo_camera' },
+  photo: { ios: 'photo.on.rectangle', android: 'photo_library', web: 'photo_library' },
 } as const satisfies Record<string, PlatformSymbolSpec>;
 
 export type BrofitIconName = keyof typeof SYMBOL_MAP;
