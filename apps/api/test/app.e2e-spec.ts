@@ -10,11 +10,11 @@ import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/bootstrap.js';
 import {
-  INBODY_VISION_PROVIDER,
-  InBodyVisionTimeoutError,
-  InBodyVisionUnavailableError,
-  type InBodyVisionProvider,
-} from '../src/inbody/inbody-vision.port.js';
+  INBODY_OCR_EXTRACTOR,
+  InBodyOcrTimeoutError,
+  InBodyOcrUnavailableError,
+  type InBodyOcrExtractor,
+} from '../src/inbody/inbody-ocr.port.js';
 import { InMemorySyncStore } from '../src/sync/in-memory-sync.store.js';
 import { SYNC_STORE } from '../src/sync/sync-store.port.js';
 
@@ -58,21 +58,21 @@ const BASE_EXTRACTION: InBodyExtractionDto = {
 
 describe('Brofit InBody Scan API (e2e)', () => {
   let app: INestApplication<App>;
-  let extractMock: ReturnType<typeof vi.fn<InBodyVisionProvider['extractFromImage']>>;
+  let extractMock: ReturnType<typeof vi.fn<InBodyOcrExtractor['extractFromImage']>>;
 
   beforeEach(async () => {
     process.env.SYNC_STORE_DRIVER = 'memory';
-    extractMock = vi.fn<InBodyVisionProvider['extractFromImage']>();
+    extractMock = vi.fn<InBodyOcrExtractor['extractFromImage']>();
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(SYNC_STORE)
       .useClass(InMemorySyncStore)
-      .overrideProvider(INBODY_VISION_PROVIDER)
+      .overrideProvider(INBODY_OCR_EXTRACTOR)
       .useValue({
         extractFromImage: extractMock,
-      } satisfies InBodyVisionProvider)
+      } satisfies InBodyOcrExtractor)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -85,7 +85,6 @@ describe('Brofit InBody Scan API (e2e)', () => {
   });
 
   it('accepts valid base64 payloads larger than 100kb (verifies 6mb Express JSON limit)', async () => {
-    // 180 KB binary -> 240,000 base64 chars (~240 KB JSON payload, well above Express default 100kb)
     const largeImageBase64 = Buffer.alloc(180_000, 0x61).toString('base64');
     expect(largeImageBase64.length).toBeGreaterThan(100_000);
 
@@ -106,7 +105,7 @@ describe('Brofit InBody Scan API (e2e)', () => {
     expect(InBodyExtractionSchema.parse(res.body)).toEqual(BASE_EXTRACTION);
   });
 
-  it('rejects invalid MIME types and empty base64 with 400 before invoking Vision provider', async () => {
+  it('rejects invalid MIME types and empty base64 with 400 before invoking OCR extractor', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/inbody/scan')
       .send({
@@ -188,14 +187,16 @@ describe('Brofit InBody Scan API (e2e)', () => {
       .expect(422);
     expect(res422.body).toEqual(expect.objectContaining({ code: 'INVALID_INBODY_IMAGE' }));
 
-    extractMock.mockRejectedValueOnce(new InBodyVisionTimeoutError('Upstream timed out'));
+    extractMock.mockRejectedValueOnce(new InBodyOcrTimeoutError('Local OCR request timed out'));
     const res504 = await request(app.getHttpServer())
       .post('/api/v1/inbody/scan')
       .send(validPayload)
       .expect(504);
     expect(res504.body).toEqual(expect.objectContaining({ code: 'AI_TIMEOUT' }));
 
-    extractMock.mockRejectedValueOnce(new InBodyVisionUnavailableError('GEMINI_API_KEY missing'));
+    extractMock.mockRejectedValueOnce(
+      new InBodyOcrUnavailableError('Local OCR microservice unreachable'),
+    );
     const res503 = await request(app.getHttpServer())
       .post('/api/v1/inbody/scan')
       .send(validPayload)

@@ -14,9 +14,11 @@ import {
 } from '@brofit/shared';
 import { vi } from 'vitest';
 import {
-  INBODY_VISION_PROVIDER,
-  type InBodyVisionProvider,
-} from './inbody-vision.port.js';
+  INBODY_OCR_EXTRACTOR,
+  InBodyOcrTimeoutError,
+  InBodyOcrUnavailableError,
+  type InBodyOcrExtractor,
+} from './inbody-ocr.port.js';
 import { InBodyController } from './inbody.controller.js';
 import { InBodyService } from './inbody.service.js';
 
@@ -81,25 +83,25 @@ const INBODY_270S_VI_EXTRACTION: InBodyExtractionDto = {
     deviceModel: 'InBody 270S',
   },
   confidence: ALL_HIGH_CONFIDENCE,
-  warnings: ['Image was rotated 90 degrees and normalized automatically'],
+  warnings: ['Image orientation was rotated upright automatically.'],
 };
 
 describe('InBodyController (Spec 003 — POST /api/v1/inbody/scan)', () => {
   let controller: InBodyController;
-  let extractMock: ReturnType<typeof vi.fn<InBodyVisionProvider['extractFromImage']>>;
+  let extractMock: ReturnType<typeof vi.fn<InBodyOcrExtractor['extractFromImage']>>;
 
   beforeEach(async () => {
-    extractMock = vi.fn<InBodyVisionProvider['extractFromImage']>();
+    extractMock = vi.fn<InBodyOcrExtractor['extractFromImage']>();
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [InBodyController],
       providers: [
         InBodyService,
         {
-          provide: INBODY_VISION_PROVIDER,
+          provide: INBODY_OCR_EXTRACTOR,
           useValue: {
             extractFromImage: extractMock,
-          } satisfies InBodyVisionProvider,
+          } satisfies InBodyOcrExtractor,
         },
       ],
     }).compile();
@@ -162,7 +164,7 @@ describe('InBodyController (Spec 003 — POST /api/v1/inbody/scan)', () => {
     expect(response.metrics.muscleControlKg).toBe(4.2);
   });
 
-  it('preserves null fields and low confidence flags on partial extraction without hallucinating values', async () => {
+  it('preserves null fields and low confidence flags on partial extraction without fabricating values', async () => {
     const partial: InBodyExtractionDto = {
       metrics: {
         ...INBODY_270_EN_EXTRACTION.metrics,
@@ -247,21 +249,21 @@ describe('InBodyController (Spec 003 — POST /api/v1/inbody/scan)', () => {
     });
   });
 
-  it('throws 504 AI_TIMEOUT when the Vision LLM provider times out', async () => {
-    const timeoutErr = new Error('Vision provider timed out');
-    timeoutErr.name = 'TimeoutError';
-    extractMock.mockRejectedValueOnce(timeoutErr);
+  it('throws 504 AI_TIMEOUT when the local OCR extractor times out', async () => {
+    extractMock.mockRejectedValueOnce(new InBodyOcrTimeoutError('Local OCR service timed out'));
 
     await expect(controller.scan(VALID_REQUEST)).rejects.toThrow(GatewayTimeoutException);
   });
 
-  it('throws 503 AI_SERVICE_UNAVAILABLE when the Vision LLM provider fails or is misconfigured', async () => {
-    extractMock.mockRejectedValueOnce(new Error('Upstream provider unavailable'));
+  it('throws 503 AI_SERVICE_UNAVAILABLE when the local OCR extractor fails or is unreachable', async () => {
+    extractMock.mockRejectedValueOnce(
+      new InBodyOcrUnavailableError('Local OCR service unreachable'),
+    );
 
     await expect(controller.scan(VALID_REQUEST)).rejects.toThrow(ServiceUnavailableException);
   });
 
-  it('rejects invalid base64, unsupported MIME, and oversized payloads via StandardSchemaValidationPipe before calling provider', async () => {
+  it('rejects invalid base64, unsupported MIME, and oversized payloads via StandardSchemaValidationPipe before calling extractor', async () => {
     const pipe = new StandardSchemaValidationPipe();
     const metadata = { type: 'body' as const, schema: inbodyScanRequestSchema };
 

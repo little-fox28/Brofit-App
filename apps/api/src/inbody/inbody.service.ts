@@ -14,21 +14,21 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  INBODY_VISION_PROVIDER,
-  InBodyVisionTimeoutError,
-  type InBodyVisionProvider,
-  type VisionExtractionResult,
-} from './inbody-vision.port.js';
+  INBODY_OCR_EXTRACTOR,
+  InBodyOcrTimeoutError,
+  type InBodyOcrExtractionResult,
+  type InBodyOcrExtractor,
+} from './inbody-ocr.port.js';
 
 @Injectable()
 export class InBodyService {
   constructor(
-    @Inject(INBODY_VISION_PROVIDER)
-    private readonly visionProvider: InBodyVisionProvider,
+    @Inject(INBODY_OCR_EXTRACTOR)
+    private readonly ocrExtractor: InBodyOcrExtractor,
   ) {}
 
   async scan(request: InBodyScanRequest): Promise<InBodyExtractionDto> {
-    const result = await this.invokeVisionProvider(request);
+    const result = await this.invokeOcrExtractor(request);
 
     if (!result.isValidInBodySheet) {
       throw new UnprocessableEntityException({
@@ -59,11 +59,9 @@ export class InBodyService {
     return validated.data;
   }
 
-  private async invokeVisionProvider(
-    request: InBodyScanRequest,
-  ): Promise<VisionExtractionResult> {
+  private async invokeOcrExtractor(request: InBodyScanRequest): Promise<InBodyOcrExtractionResult> {
     try {
-      return await this.visionProvider.extractFromImage(request);
+      return await this.ocrExtractor.extractFromImage(request);
     } catch (error: unknown) {
       if (error instanceof HttpException) {
         throw error;
@@ -72,14 +70,14 @@ export class InBodyService {
       if (this.isTimeoutFailure(error)) {
         throw new GatewayTimeoutException({
           code: 'AI_TIMEOUT',
-          message: 'InBody AI extraction timed out. Please retry or enter metrics manually.',
+          message: 'InBody OCR extraction timed out. Please retry or enter metrics manually.',
         });
       }
 
       throw new ServiceUnavailableException({
         code: 'AI_SERVICE_UNAVAILABLE',
         message:
-          'InBody AI service is currently unavailable. Please retry or enter metrics manually.',
+          'InBody OCR service is currently unavailable. Please retry or enter metrics manually.',
       });
     }
   }
@@ -115,7 +113,7 @@ export class InBodyService {
   }
 
   private isTimeoutFailure(error: unknown): boolean {
-    if (error instanceof InBodyVisionTimeoutError) {
+    if (error instanceof InBodyOcrTimeoutError) {
       return true;
     }
     if (error instanceof Error) {
