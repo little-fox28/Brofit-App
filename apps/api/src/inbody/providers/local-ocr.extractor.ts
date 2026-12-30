@@ -91,6 +91,9 @@ export class LocalOcrInBodyExtractor implements InBodyOcrExtractor {
     const payload: OcrExtractServiceRequest = {
       imageBase64: request.imageBase64,
       mimeType: request.mimeType,
+      ...(request.timezoneOffsetMinutes !== undefined
+        ? { timezoneOffsetMinutes: request.timezoneOffsetMinutes }
+        : {}),
     };
 
     let response: Response;
@@ -173,7 +176,7 @@ export class LocalOcrInBodyExtractor implements InBodyOcrExtractor {
 
       if (key === 'measuredAt') {
         if (typeof rawValue === 'string') {
-          coercedValue = normalizeInBodyDateString(rawValue);
+          coercedValue = normalizeInBodyDateString(rawValue, Date.now(), request.timezoneOffsetMinutes ?? 0);
         }
       } else if (key === 'deviceModel') {
         if (typeof rawValue === 'string') {

@@ -25,7 +25,7 @@ export class InBodyService {
   constructor(
     @Inject(INBODY_OCR_EXTRACTOR)
     private readonly ocrExtractor: InBodyOcrExtractor,
-  ) {}
+  ) { }
 
   async scan(request: InBodyScanRequest): Promise<InBodyExtractionDto> {
     const result = await this.invokeOcrExtractor(request);
@@ -37,7 +37,7 @@ export class InBodyService {
       });
     }
 
-    const normalized = this.normalizeExtraction(result.extraction);
+    const normalized = this.normalizeExtraction(result.extraction, request);
     const evaluation = evaluateInBodyExtraction(normalized);
     if (evaluation.status === 'invalid_image') {
       throw new UnprocessableEntityException({
@@ -69,26 +69,26 @@ export class InBodyService {
 
       if (this.isTimeoutFailure(error)) {
         throw new GatewayTimeoutException({
-          code: 'AI_TIMEOUT',
+          code: 'OCR_TIMEOUT',
           message: 'InBody OCR extraction timed out. Please retry or enter metrics manually.',
         });
       }
 
       throw new ServiceUnavailableException({
-        code: 'AI_SERVICE_UNAVAILABLE',
+        code: 'OCR_UNAVAILABLE',
         message:
           'InBody OCR service is currently unavailable. Please retry or enter metrics manually.',
       });
     }
   }
 
-  private normalizeExtraction(extraction: InBodyExtractionDto): InBodyExtractionDto {
+  private normalizeExtraction(extraction: InBodyExtractionDto, request: InBodyScanRequest): InBodyExtractionDto {
     const rawMeasuredAt = extraction.metrics.measuredAt;
     if (rawMeasuredAt === null) {
       return extraction;
     }
 
-    const normalizedDate = normalizeInBodyDateString(rawMeasuredAt);
+    const normalizedDate = normalizeInBodyDateString(rawMeasuredAt, Date.now(), request.timezoneOffsetMinutes ?? 0);
     if (normalizedDate === null) {
       return {
         ...extraction,
