@@ -1,6 +1,6 @@
 # 03. Database Schema & Shared Contracts
 
-> **Scope:** Complete Entity-Relationship Diagram (ERD) of the on-device SQLite database (`apps/mobile/src/db/schema.ts`, migrations `0000`–`0002`), PostgreSQL server replication parity (`apps/api/src/db/schema.ts`), and the `@brofit/shared` Zod schema contract map across Mobile and API. Unimplemented components are labeled **`[Planned]`**.
+> **Scope:** Complete Entity-Relationship Diagram (ERD) of the on-device SQLite database (`apps/mobile/src/db/schema.ts`, migrations `0000`–`0002`), PostgreSQL server replication parity (`apps/api/src/db/schema.ts`), and the locked **`@brofit/shared` (Spec 003 v2)** Zod schema & domain contract map across Mobile and API. Phase 2 items are labeled **`[Planned]`**.
 
 ---
 
@@ -8,7 +8,7 @@
 
 All **7 domain tables** share the mandatory Offline-First audit & sync columns (`id` UUID v4, `created_at`, `updated_at`, `deleted_at` soft-delete tombstone, and device-only `sync_status` = `'PENDING' | 'SYNCED' | 'FAILED'`). Only `sync_meta` is strictly device-local and excluded from sync.
 
-> **Database Configuration (`apps/mobile/src/db/client.ts`):** `PRAGMA journal_mode = WAL;` and `PRAGMA foreign_keys = ON;`. All multi-table writes (`createProgramWithExercises`, `commitActiveWorkoutToSqlite`, `softDeleteWorkoutSession`, `pushPendingToApi`, `pullChangesFromApi`, and `[Planned]` `saveInBodyRecordWithProfileWeightSync`) execute inside `expoDb.withTransactionAsync(...)`.
+> **Database Configuration (`apps/mobile/src/db/client.ts`):** `PRAGMA journal_mode = WAL;` and `PRAGMA foreign_keys = ON;`. All multi-table writes (`createProgramWithExercises`, `commitActiveWorkoutToSqlite`, `softDeleteWorkoutSession`, `pushPendingToApi`, `pullChangesFromApi`, and `saveInBodyRecordAtomic` / History edit & soft-delete reconciliation) execute inside `expoDb.withTransactionAsync(...)`.
 
 ```mermaid
 erDiagram
@@ -102,9 +102,9 @@ erDiagram
         text id PK "UUID v4"
         integer created_at
         integer updated_at
-        integer deleted_at "nullable"
+        integer deleted_at "nullable tombstone"
         text sync_status "PENDING | SYNCED | FAILED"
-        integer measured_at "UTC epoch ms (required)"
+        integer measured_at "UTC epoch ms (required, indexed)"
         real weight_kg "canonical kg (required)"
         real skeletal_muscle_mass_kg "nullable kg"
         real body_fat_percentage "nullable %"
@@ -130,7 +130,7 @@ erDiagram
     programs |o--o{ workout_sessions : "optional template"
     workout_sessions ||--o{ workout_sets : "contains"
     exercises ||--o{ workout_sets : "logged in"
-    user_profiles ||--o{ inbody_records : "logical weight sync (Phase 1 single-user)"
+    user_profiles ||--o{ inbody_records : "logical weight sync & rollback reconciliation"
 ```
 
 ### SQLite ↔ PostgreSQL Parity Matrix
@@ -146,8 +146,6 @@ erDiagram
 | `inbody_records` | Implemented (`0002`, all 14 metrics) | **`[Planned]`** (Phase 2 Sync) | **`[Planned]`** (Phase 2) |
 | `sync_meta` | Implemented (`0000`, device-only) | N/A (device-local only) | Never |
 
-> **SQLite Indexes (`apps/mobile/src/db/schema.ts`):** Every syncable table carries a composite `(sync_status, updated_at)` index for O(log n) `PENDING` queue scans, plus query-hot indexes on `exercises(primary_muscle)`, `program_exercises(program_id, position)`, `workout_sessions(started_at)`, `workout_sets(session_id, set_index)`, `workout_sets(exercise_id)`, and `inbody_records(measured_at)`.
-
 ---
 
 ## 2. `@brofit/shared` Zod Schemas & Consumer Mapping
@@ -156,22 +154,23 @@ All schemas live in `packages/shared/src/schemas/` and are re-exported from `pac
 
 | Schema / Export (`@brofit/shared`) | Source File | Purpose & Validation Rules | Mobile Consumers (`apps/mobile`) | API Consumers (`apps/api`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `syncStatusSchema`, `uuidSchema`, `epochMsSchema`, `syncableEntitySchema` | `schemas/common.ts` | Shared UUID v4, UTC epoch ms, soft-delete `deletedAt`, and `SyncStatus` (`PENDING` / `SYNCED` / `FAILED`) primitives | `src/db/schema.ts` (`SyncStatus` type), indirect via entity DTOs | Indirect via `sync` & entity schemas |
+| `syncStatusSchema`, `uuidSchema`, `epochMsSchema`, `syncableEntitySchema` | `schemas/common.ts` | Shared UUID v4, UTC epoch ms, soft-delete `deletedAt`, and `SyncStatus` (`PENDING` / `SYNCED` / `FAILED`) primitives | `src/db/schema.ts`, indirect via entity DTOs | Indirect via `sync` & entity schemas |
 | `exerciseSchema`, `programSchema`, `programExerciseSchema`, `muscleGroupSchema`, `equipmentSchema` | `schemas/catalog.ts` | Catalog entities (`MuscleGroup`, `Equipment`, program slots with `targetSets`, `targetRepsMin/Max`, `targetRpe`, `restSeconds`) | `src/db/schema.ts`, `src/features/exercises/exercises.repository.ts`, `src/features/sync/sync-queue.service.ts` | `src/db/schema.ts`, `src/sync/postgres-drizzle-sync.store.ts`, `src/sync/in-memory-sync.store.ts` |
 | `workoutSessionSchema`, `workoutSetSchema` | `schemas/workout.ts` | Workout sessions & sets (`weightKg`: `0..1000`, `reps`: `0..1000`, `rpe`: `1..10` step `0.5`, `isWarmup`, `completedAt`) | `src/features/sync/sync-queue.service.ts`, `src/features/workout-logger/` | `src/sync/postgres-drizzle-sync.store.ts`, `src/sync/in-memory-sync.store.ts` |
-| `syncPushRequestSchema`, `syncPushResponseSchema`, `syncPullQuerySchema`, `syncPullResponseSchema`, `syncChangesSchema`, `SYNC_ENTITIES` | `schemas/sync.ts` | Push/Pull wire contract (`SYNC_PUSH_BATCH_LIMIT = 200`), LWW rejection reasons (`STALE` / `INVALID` / `FORBIDDEN`), monotonic `serverTime` cursor | `src/features/sync/sync-queue.service.ts` (`POST /api/v1/sync/push`, `GET /api/v1/sync/pull`) | `src/sync/sync.controller.ts` (`@Body` / `@Query` validation), `src/sync/sync.service.ts`, `src/sync/sync-store.port.ts` |
-| `UserPreferencesSchema` (`userPreferencesSchema`), `themeModeSchema`, `languageSchema`, `weightUnitSchema`, `heightUnitSchema`, `waterUnitSchema`, `parseUserPreferences` | `schemas/preferences.ts` | Device-local settings (`theme`, `language`, `hasManualLanguage`, `weightUnit`, `heightUnit`, `waterUnit`, `defaultRestTimerSec` `15..600`, `hapticsEnabled`) with corruption-safe fallback | `src/lib/preferences/preferences.store.ts`, `src/lib/i18n/index.ts`, `src/providers/theme-provider.tsx`, `src/features/settings/components/settings-screen.tsx` | None in Phase 1 (`[Planned]` optional profile sync in Phase 2) |
-| `UserProfileSchema` (`userProfileSchema`), `userProfileFieldsSchema`, `fitnessGoalSchema`, `experienceLevelSchema`, `trainingEquipmentSchema` | `schemas/profile.ts` | Athlete profile (`displayName`, `goal`, `heightCm` `80..260`, `currentWeightKg` `20..400`, `targetWeightKg` `20..400`, `experienceLevel`, `weeklyTargetDays` `1..7`, `sessionDurationMin` `15..180`, `equipment`) | `src/db/schema.ts`, `src/db/seed.ts`, `src/features/profile/profile.repository.ts`, `src/features/profile/use-profile.ts`, `src/features/profile/components/profile-screen.tsx` | **`[Planned]`** (Phase 2 Profile sync) |
-| `InBodyScanRequestSchema` (`inbodyScanRequestSchema`), `inbodyMimeTypeSchema` | `schemas/inbody.ts` | Validates Vision scan upload (`imageBase64` regex & `<= 5_500_000` chars, `mimeType`: `image/jpeg` \| `image/png` \| `image/webp`) | **`[Planned]`** `src/features/inbody/` scan mutation | `src/inbody/inbody.controller.spec.ts` (TDD spec); **`[Planned]`** `src/inbody/inbody.controller.ts` |
-| `InBodyExtractionSchema` (`inbodyExtractionSchema`), `inbodyExtractionMetricsSchema`, `inbodyConfidenceMapSchema` | `schemas/inbody.ts` | Structured Vision LLM output contract: 14 nullable metrics (8 core + 6 extended) with physiological cross-field checks (`SMM + BFM <= weightKg`), per-field `confidence` (`high`/`medium`/`low`), and `warnings[]` | **`[Planned]`** `src/app/inbody-review.tsx`, `src/features/inbody/` | `src/inbody/inbody.controller.spec.ts` (TDD spec); **`[Planned]`** `src/inbody/inbody.service.ts` |
-| `InBodyRecordInputSchema` (`inbodyRecordInputSchema`), `InBodyRecordSchema` (`inbodyRecordSchema`), `normalizeInBodyDateString`, `parseInBodyMeasuredAtMs` | `schemas/inbody.ts` | Validates final human-reviewed InBody record (`measuredAt` ISO 8601 `2000-01-01..now+24h` & `weightKg` `20..300` required; 12 other metrics nullable with physiological bounds + cross-field sanity) | **`[Planned]`** `src/app/inbody-review.tsx` & `src/features/inbody/` repository | **`[Planned]`** (Phase 2 InBody sync) |
+| `syncPushRequestSchema`, `syncPushResponseSchema`, `syncPullQuerySchema`, `syncPullResponseSchema`, `syncChangesSchema`, `SYNC_ENTITIES` | `schemas/sync.ts` | Push/Pull wire contract (`SYNC_PUSH_BATCH_LIMIT = 200`), LWW rejection reasons (`STALE` / `INVALID` / `FORBIDDEN`), monotonic `serverTime` cursor | `src/features/sync/sync-queue.service.ts` | `src/sync/sync.controller.ts`, `src/sync/sync.service.ts`, `src/sync/sync-store.port.ts` |
+| `UserPreferencesSchema`, `themeModeSchema`, `languageSchema`, `weightUnitSchema`, `heightUnitSchema`, `waterUnitSchema`, `parseUserPreferences` | `schemas/preferences.ts` | Device-local settings (`theme`, `language`, `hasManualLanguage`, `weightUnit`, `heightUnit`, `waterUnit`, `defaultRestTimerSec` `15..600`, `hapticsEnabled`) | `src/lib/preferences/preferences.store.ts`, `src/lib/i18n/index.ts`, `src/providers/theme-provider.tsx`, `src/features/settings/` | None in Phase 1 (`[Planned]` Phase 2) |
+| `UserProfileSchema`, `userProfileFieldsSchema`, `fitnessGoalSchema`, `experienceLevelSchema`, `trainingEquipmentSchema` | `schemas/profile.ts` | Athlete profile (`displayName`, `goal`, `heightCm` `80..260`, `currentWeightKg` `20..400`, `targetWeightKg` `20..400`, `experienceLevel`, `weeklyTargetDays`, `sessionDurationMin`, `equipment`) | `src/db/schema.ts`, `src/db/seed.ts`, `src/features/profile/` | **`[Planned]`** (Phase 2 Profile sync) |
+| `InBodyScanRequestSchema`, `inbodyMimeTypeSchema` | `schemas/inbody.ts` | Validates Pure-OCR scan upload (`imageBase64` `<= 5_500_000` chars, `mimeType`: `image/jpeg` \| `image/png` \| `image/webp`, optional `timezoneOffsetMinutes`: int `-840..840`) | `src/features/inbody/use-inbody.ts`, `use-inbody-scanner.ts` | `src/inbody/inbody.controller.ts`, `src/inbody/inbody-ocr.port.ts` |
+| `InBodyExtractionSchema`, `inbodyExtractionMetricsSchema`, `inbodyConfidenceMapSchema` | `schemas/inbody.ts` | Pure-OCR 14-metric envelope (8 core + 6 extended) with physiological conservation (`SMM + BFM <= weightKg`), per-field `confidence` (`high`/`medium`/`low`), and `warnings[]` | `src/app/inbody-review.tsx`, `src/features/inbody/` | `src/inbody/inbody.service.ts`, `src/inbody/providers/local-ocr.extractor.ts` |
+| `InBodyRecordInputSchema`, `InBodyRecordSchema`, `normalizeInBodyDateString`, `parseInBodyMeasuredAtMs` | `schemas/inbody.ts` | Final human-reviewed InBody record (`measuredAt` ISO 8601 `2000-01-01..now+24h` & `weightKg` `20..300` required; timezone-offset wall-clock conversion without double-shifting `Z` strings) | `src/features/inbody/components/inbody-review-screen.tsx`, `src/features/inbody/inbody.repository.ts` | `src/inbody/inbody.service.ts` (`normalizeInBodyDateString`); **`[Planned]`** Phase 2 sync |
+| `InBodyReviewDraftSchema` (`inbodyReviewDraftSchema`), `inbodyReviewFormValuesSchema`, `INBODY_REVIEW_DRAFT_STORAGE_KEY` | `schemas/inbody.ts` | Validates crash-safe InBody Review form drafts persisted in `expo-sqlite/kv-store` (`brofit:inbody-review-draft:v2`, including `editingRecordId` & `updatedAtMs`) | `src/features/inbody/inbody-draft.store.ts` `[v2 Wave 3A]` | None (device-local draft only) |
 
 ### Pure Shared Domain Helpers (`packages/shared/src/domain/`)
 
 | Module | Key Exports | Primary Consumers |
 | :--- | :--- | :--- |
-| `domain/volume.ts` | `setVolume`, `totalVolume`, `hardSetCount`, `roundTo` | `apps/mobile/src/features/workout-logger/services/commit-workout.ts`, `packages/shared/src/domain/units.ts`, `domain/inbody.ts` |
+| `domain/volume.ts` | `setVolume`, `totalVolume`, `hardSetCount`, `roundTo` | `apps/mobile/src/features/workout-logger/services/commit-workout.ts`, `domain/units.ts`, `domain/inbody.ts` |
 | `domain/one-rep-max.ts` | `estimateOneRepMax` (Epley/Brzycki/Lombardi), `bestEstimatedOneRepMax` | `apps/mobile/src/features/workout-logger/services/commit-workout.ts` |
 | `domain/rpe.ts` | `rpeToRir`, `percentOfOneRepMax`, `estimateOneRepMaxFromRpe`, `targetWeightForRpe` | Workout logger & progression analytics |
-| `domain/units.ts` | `kgToLbs`, `lbsToKg`, `formatWeight`, `parseWeightInput`, `cmToFeetInches`, `feetInchesToCm`, `formatHeight`, `litersToOz`, `ozToLiters`, `formatWater`, `formatLocaleNumber`, `formatCalories`, `formatLocaleDate` | `apps/mobile/src/features/profile/components/profile-screen.tsx`, UI display/input boundaries |
-| `domain/inbody.ts` | `shouldSyncInBodyWeightToProfile`, `buildProfileWeightSyncPatch`, `computeInBodyResizeTarget`, `resolveInBodyScanAvailability`, `evaluateInBodyExtraction`, `mapInBodyScanError`, `convertInBodyMetricsToDisplay`, `parseInBodyReviewFormToMetric` | Tested in `domain/inbody.test.ts` & `domain/inbody-workflow.test.ts`; **`[Planned]`** consumers in `apps/mobile/src/features/inbody/` & `apps/mobile/src/app/inbody-review.tsx` |
+| `domain/units.ts` | `kgToLbs`, `lbsToKg`, `formatWeight`, `parseWeightInput`, `cmToFeetInches`, `feetInchesToCm`, `formatHeight`, `litersToOz`, `ozToLiters`, `formatWater`, `formatLocaleNumber`, `formatCalories`, `formatLocaleDate` | `apps/mobile/src/features/profile/`, UI display/input boundaries |
+| `domain/inbody.ts` | `shouldSyncInBodyWeightToProfile`, `buildProfileWeightSyncPatch`, `findDuplicateInBodyRecord` (`±60s`, `±0.1 kg`), `reconcileProfileWeightAfterInBodyMutation` (History edit/soft-delete rollback), `computeInBodyResizeTarget`, `resolveInBodyScanAvailability`, `evaluateInBodyExtraction`, `mapInBodyScanError` (`OCR_TIMEOUT` / `OCR_UNAVAILABLE`), `convertInBodyMetricsToDisplay`, `parseInBodyReviewFormToMetric` (typed `InBodyReviewValidationErrorCode`) | `apps/mobile/src/features/inbody/*`, `apps/api/src/inbody/inbody.service.ts` |

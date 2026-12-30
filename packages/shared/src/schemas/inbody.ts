@@ -41,6 +41,11 @@ export type InBodyMimeType = z.infer<typeof inbodyMimeTypeSchema>;
 /** ~4 MB decoded image cap (compressed 1280px JPEG @ 0.8 is typically 150 KB–600 KB). */
 export const INBODY_MAX_BASE64_LENGTH = 5_500_000;
 
+/**
+ * Validates `POST /api/v1/inbody/scan` payloads.
+ * `timezoneOffsetMinutes` follows JavaScript `new Date().getTimezoneOffset()` semantics
+ * (e.g. Vietnam UTC+7 = `-420`, US EST UTC-5 = `+300`; `utcMs = localWallClockMs + offset * 60_000`).
+ */
 export const inbodyScanRequestSchema = z.object({
   imageBase64: z
     .string()
@@ -49,6 +54,7 @@ export const inbodyScanRequestSchema = z.object({
     .max(INBODY_MAX_BASE64_LENGTH, 'Image payload exceeds maximum size')
     .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Invalid base64 image payload'),
   mimeType: inbodyMimeTypeSchema,
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
 });
 
 export const InBodyScanRequestSchema = inbodyScanRequestSchema;
@@ -59,9 +65,9 @@ const MIN_INBODY_EPOCH_MS = Date.UTC(2000, 0, 1, 0, 0, 0);
 const FUTURE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
 const INBODY_270_EN_RE =
-  /^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+  /^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})(?:\.\s*|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
 const INBODY_270S_VI_RE =
-  /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\.?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+  /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?:(?:\.\s*|\s+)(\d{1,2})|(\d{2})):(\d{2})(?::(\d{2}))?$/;
 const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATETIME_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -110,11 +116,22 @@ function isWithinAllowedRange(epochMs: number, nowMs: number): boolean {
 /**
  * Normalizes printed InBody 270 (`YYYY.MM.DD. HH:mm`), InBody 270S (`DD. MM. YYYY HH:mm`),
  * and ISO 8601 date/datetime strings into strict UTC ISO 8601 (`YYYY-MM-DDTHH:mm:ss.sssZ`).
- * Rejects impossible calendar dates, invalid times, pre-2000 dates, and future dates > +24h.
+ *
+ * - Printed local wall-clock strings without a timezone suffix are shifted by
+ *   `timezoneOffsetMinutes * 60_000` (matching JS `Date.prototype.getTimezoneOffset()`).
+ * - Explicit ISO 8601 datetime strings ending in `Z` or `[+-]HH:MM` are parsed directly
+ *   without re-applying `timezoneOffsetMinutes` to prevent double-offset shifts.
+ * - Rejects impossible calendar dates, invalid times, pre-2000 dates, and future dates > +24h.
  */
-export function normalizeInBodyDateString(raw: string, nowMs = Date.now()): string | null {
+export function normalizeInBodyDateString(
+  raw: string,
+  nowMs = Date.now(),
+  timezoneOffsetMinutes = 0,
+): string | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) return null;
+
+  const offsetMs = Number.isFinite(timezoneOffsetMinutes) ? timezoneOffsetMinutes * 60_000 : 0;
 
   const enMatch = INBODY_270_EN_RE.exec(trimmed);
   if (enMatch) {
@@ -125,7 +142,7 @@ export function normalizeInBodyDateString(raw: string, nowMs = Date.now()): stri
     const minute = Number(enMatch[5]);
     const second = enMatch[6] ? Number(enMatch[6]) : 0;
     if (!isRealCalendarDateTime(year, month, day, hour, minute, second)) return null;
-    const epochMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
+    const epochMs = Date.UTC(year, month - 1, day, hour, minute, second, 0) + offsetMs;
     return isWithinAllowedRange(epochMs, nowMs) ? new Date(epochMs).toISOString() : null;
   }
 
@@ -134,11 +151,11 @@ export function normalizeInBodyDateString(raw: string, nowMs = Date.now()): stri
     const day = Number(viMatch[1]);
     const month = Number(viMatch[2]);
     const year = Number(viMatch[3]);
-    const hour = Number(viMatch[4]);
-    const minute = Number(viMatch[5]);
-    const second = viMatch[6] ? Number(viMatch[6]) : 0;
+    const hour = Number(viMatch[4] ?? viMatch[5]);
+    const minute = Number(viMatch[6]);
+    const second = viMatch[7] ? Number(viMatch[7]) : 0;
     if (!isRealCalendarDateTime(year, month, day, hour, minute, second)) return null;
-    const epochMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
+    const epochMs = Date.UTC(year, month - 1, day, hour, minute, second, 0) + offsetMs;
     return isWithinAllowedRange(epochMs, nowMs) ? new Date(epochMs).toISOString() : null;
   }
 
@@ -171,8 +188,12 @@ export function normalizeInBodyDateString(raw: string, nowMs = Date.now()): stri
 /**
  * Parses either a printed InBody 270 / 270S date string or ISO 8601 string into UTC epoch ms.
  */
-export function parseInBodyMeasuredAtMs(raw: string, nowMs = Date.now()): number | null {
-  const iso = normalizeInBodyDateString(raw, nowMs);
+export function parseInBodyMeasuredAtMs(
+  raw: string,
+  nowMs = Date.now(),
+  timezoneOffsetMinutes = 0,
+): number | null {
+  const iso = normalizeInBodyDateString(raw, nowMs, timezoneOffsetMinutes);
   if (iso === null) return null;
   return Date.parse(iso);
 }
@@ -322,3 +343,34 @@ export const inbodyRecordSchema = syncableEntitySchema
 
 export const InBodyRecordSchema = inbodyRecordSchema;
 export type InBodyRecordDto = z.infer<typeof inbodyRecordSchema>;
+
+// ---------------------------------------------------------------------------- Crash-Safe Review Draft (Spec 003 v2 FN-05.4)
+export const INBODY_REVIEW_DRAFT_STORAGE_KEY = 'brofit:inbody-review-draft:v2' as const;
+
+export const inbodyReviewFormValuesSchema = z.object({
+  measuredAt: z.string(),
+  weight: z.string(),
+  skeletalMuscleMass: z.string(),
+  bodyFatPercentage: z.string(),
+  bodyFatMass: z.string(),
+  visceralFatLevel: z.string(),
+  bmrKcal: z.string(),
+  inbodyScore: z.string(),
+  bmi: z.string(),
+  waistHipRatio: z.string(),
+  recommendedCalorieKcal: z.string(),
+  fatControl: z.string(),
+  muscleControl: z.string(),
+  deviceModel: z.string(),
+});
+
+export const inbodyReviewDraftSchema = z.object({
+  formValues: inbodyReviewFormValuesSchema,
+  confidence: inbodyConfidenceMapSchema.nullable().optional().default(null),
+  warnings: z.array(z.string()).default([]),
+  editingRecordId: z.string().nullable().default(null),
+  updatedAtMs: z.number().int().nonnegative(),
+});
+
+export const InBodyReviewDraftSchema = inbodyReviewDraftSchema;
+export type InBodyReviewDraft = z.infer<typeof inbodyReviewDraftSchema>;

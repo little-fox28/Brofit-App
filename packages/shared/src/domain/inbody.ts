@@ -55,6 +55,141 @@ export function buildProfileWeightSyncPatch(
   };
 }
 
+// ---------------------------------------------------------------------------- Duplicate-Scan Detection (Spec 003 v2 FN-05.2, AC-5)
+export const DEFAULT_INBODY_DUPLICATE_TIME_TOLERANCE_MS = 60_000;
+export const DEFAULT_INBODY_DUPLICATE_WEIGHT_TOLERANCE_KG = 0.1;
+const WEIGHT_COMPARISON_EPSILON_KG = 1e-6;
+
+export interface ExistingInBodyRecordSummary {
+  readonly id: string;
+  readonly measuredAtMs: number;
+  readonly weightKg: number;
+  readonly deletedAt: number | null;
+}
+
+export interface DuplicateInBodyCheckInput<
+  TRecord extends ExistingInBodyRecordSummary = ExistingInBodyRecordSummary,
+> {
+  readonly incomingMeasuredAtMs: number;
+  readonly incomingWeightKg: number;
+  readonly existingRecords: readonly TRecord[];
+  readonly timeToleranceMs?: number;
+  readonly weightToleranceKg?: number;
+}
+
+/**
+ * Detects an active (non-soft-deleted) InBody record within `±60s` of `incomingMeasuredAtMs`
+ * AND `±0.1 kg` of `incomingWeightKg` (inclusive, with IEEE-754 float epsilon guard).
+ * When multiple active records match, returns the one closest in timestamp.
+ */
+export function findDuplicateInBodyRecord<
+  TRecord extends ExistingInBodyRecordSummary = ExistingInBodyRecordSummary,
+>(input: DuplicateInBodyCheckInput<TRecord>): TRecord | null {
+  const timeToleranceMs = input.timeToleranceMs ?? DEFAULT_INBODY_DUPLICATE_TIME_TOLERANCE_MS;
+  const weightToleranceKg =
+    input.weightToleranceKg ?? DEFAULT_INBODY_DUPLICATE_WEIGHT_TOLERANCE_KG;
+
+  let bestMatch: TRecord | null = null;
+  let bestTimeDiffMs = Number.POSITIVE_INFINITY;
+  let bestWeightDiffKg = Number.POSITIVE_INFINITY;
+
+  for (const record of input.existingRecords) {
+    if (record.deletedAt !== null && record.deletedAt !== undefined) {
+      continue;
+    }
+
+    const timeDiffMs = Math.abs(record.measuredAtMs - input.incomingMeasuredAtMs);
+    const weightDiffKg = Math.abs(record.weightKg - input.incomingWeightKg);
+
+    if (
+      timeDiffMs <= timeToleranceMs &&
+      weightDiffKg <= weightToleranceKg + WEIGHT_COMPARISON_EPSILON_KG
+    ) {
+      if (
+        timeDiffMs < bestTimeDiffMs ||
+        (timeDiffMs === bestTimeDiffMs && weightDiffKg < bestWeightDiffKg)
+      ) {
+        bestMatch = record;
+        bestTimeDiffMs = timeDiffMs;
+        bestWeightDiffKg = weightDiffKg;
+      }
+    }
+  }
+
+  return bestMatch;
+}
+
+export const detectDuplicateInBodyRecord = findDuplicateInBodyRecord;
+
+// ---------------------------------------------------------------------------- History Edit & Soft-Delete Reconciliation (Spec 003 v2 FN-01.2, AC-6)
+export interface ReconcileInBodyRecordCandidate {
+  readonly id: string;
+  readonly measuredAtMs: number;
+  readonly weightKg: number;
+  readonly deletedAt?: number | null;
+}
+
+export interface ReconcileProfileWeightInput {
+  readonly profileCurrentWeightKg: number | null;
+  readonly profileWeightUpdatedAtMs: number | null;
+  readonly remainingRecords: readonly ReconcileInBodyRecordCandidate[];
+  readonly affectedRecordPreviousMeasuredAtMs: number;
+}
+
+export type ProfileWeightReconciliationResult =
+  | {
+      readonly action: 'update_profile';
+      readonly currentWeightKg: number;
+      readonly weightUpdatedAt: number;
+    }
+  | {
+      readonly action: 'preserve_manual';
+    };
+
+/**
+ * Deterministically reconciles `user_profiles.currentWeightKg` and `weightUpdatedAt`
+ * after editing or soft-deleting an InBody history record:
+ * - Never wipes Profile weight to `null` when 0 active InBody records remain (`preserve_manual`).
+ * - Rolls back or updates Profile to the newest active InBody record unless a newer manual
+ *   Profile weight exists after both the affected record and all remaining active scans.
+ */
+export function reconcileProfileWeightAfterInBodyMutation(
+  input: ReconcileProfileWeightInput,
+): ProfileWeightReconciliationResult {
+  const activeRecords = input.remainingRecords.filter(
+    (record) => record.deletedAt === null || record.deletedAt === undefined,
+  );
+
+  const firstActive = activeRecords[0];
+  if (!firstActive) {
+    return { action: 'preserve_manual' };
+  }
+
+  let newestActive = firstActive;
+  for (let i = 1; i < activeRecords.length; i += 1) {
+    const candidate = activeRecords[i];
+    if (candidate && candidate.measuredAtMs > newestActive.measuredAtMs) {
+      newestActive = candidate;
+    }
+  }
+
+  if (
+    input.profileWeightUpdatedAtMs === null ||
+    input.profileWeightUpdatedAtMs <= input.affectedRecordPreviousMeasuredAtMs ||
+    newestActive.measuredAtMs >= input.profileWeightUpdatedAtMs
+  ) {
+    return {
+      action: 'update_profile',
+      currentWeightKg: newestActive.weightKg,
+      weightUpdatedAt: newestActive.measuredAtMs,
+    };
+  }
+
+  return { action: 'preserve_manual' };
+}
+
+export const computeProfileWeightReconciliation = reconcileProfileWeightAfterInBodyMutation;
+
 // ---------------------------------------------------------------------------- Image Resize (90° Rotated Safe)
 export interface InBodyResizeInput {
   width: number;
@@ -105,7 +240,7 @@ export type InBodyExtractionEvaluation =
     };
 
 /**
- * Evaluates a Vision AI extraction for the human-in-the-loop Review screen:
+ * Evaluates a Pure-OCR extraction for the human-in-the-loop Review screen:
  * - All 14 fields `null` → `invalid_image` (`INVALID_INBODY_IMAGE`).
  * - Any `null` or `'low'`-confidence field → added to `highlightedFields`.
  * - Only `measuredAt` and `weightKg` are strictly required to save (`canSaveDirectly`).
@@ -150,13 +285,13 @@ export function evaluateInBodyExtraction(
   };
 }
 
-// ---------------------------------------------------------------------------- Error Mapping
+// ---------------------------------------------------------------------------- Error Mapping (Pure OCR — Spec 003 v2 FN-03.3, AC-9)
 export type InBodyScanErrorCode =
   | 'INVALID_INBODY_IMAGE'
-  | 'AI_TIMEOUT'
+  | 'OCR_TIMEOUT'
   | 'CANCELLED'
   | 'OFFLINE'
-  | 'AI_SERVICE_UNAVAILABLE';
+  | 'OCR_UNAVAILABLE';
 
 export interface MappedInBodyScanError {
   code: InBodyScanErrorCode;
@@ -197,18 +332,18 @@ export function mapInBodyScanError(error: unknown): MappedInBodyScanError {
     return { code: 'INVALID_INBODY_IMAGE', allowRetake: true, allowManualEntry: true };
   }
 
-  if (name === 'TimeoutError' || code === 'AI_TIMEOUT') {
-    return { code: 'AI_TIMEOUT', allowRetake: true, allowManualEntry: true };
+  if (name === 'TimeoutError' || code === 'OCR_TIMEOUT' || code === 'AI_TIMEOUT') {
+    return { code: 'OCR_TIMEOUT', allowRetake: true, allowManualEntry: true };
   }
 
   if (code === 'OFFLINE') {
     return { code: 'OFFLINE', allowRetake: false, allowManualEntry: true };
   }
 
-  return { code: 'AI_SERVICE_UNAVAILABLE', allowRetake: true, allowManualEntry: true };
+  return { code: 'OCR_UNAVAILABLE', allowRetake: true, allowManualEntry: true };
 }
 
-// ---------------------------------------------------------------------------- Review Form Unit Conversion
+// ---------------------------------------------------------------------------- Review Form Unit Conversion & Typed Validation (Spec 003 v2 FN-04.3, AC-7)
 export interface InBodyReviewFormValues {
   measuredAt: string;
   weight: string;
@@ -282,7 +417,7 @@ function parseSignedDecimalInput(raw: string): NumericParseResult {
   if (trimmed.length === 0) {
     return { ok: true, value: null };
   }
-  const normalized = trimmed.replace(',', '.');
+  const normalized = trimmed.replace(/[\u2212\u2013\u2014]/g, '-').replace(',', '.');
   if (!/^[+-]?\d+(\.\d+)?$/.test(normalized)) {
     return { ok: false };
   }
@@ -298,22 +433,39 @@ function toCanonicalMassKg(value: number | null, weightUnit: WeightUnit): number
   return weightUnit === 'lbs' ? signedLbsToKg(value) : normalizeZero(roundTo(value, 4));
 }
 
+export type InBodyReviewValidationErrorCode =
+  | 'INVALID_DATE'
+  | 'WEIGHT_REQUIRED'
+  | 'INVALID_NUMBER'
+  | 'BOUNDS_EXCEEDED'
+  | 'PHYSIOLOGICAL_MISMATCH';
+
 export type ParseInBodyReviewFormResult =
   | { ok: true; data: InBodyRecordInput }
-  | { ok: false; error: string };
+  | { ok: false; errorCode: InBodyReviewValidationErrorCode; error: string };
 
 /**
- * Parses Review form string inputs (supporting Vietnamese comma decimals like `74,2` / `-5,4`
- * and signed `lbs` ↔ `kg` conversion) and validates against `inbodyRecordInputSchema`.
+ * Parses Review form string inputs (supporting Vietnamese comma decimals like `74,2` / `-5,4`,
+ * Unicode minus signs, signed `lbs` ↔ `kg` conversion, and local wall-clock timezone offsets)
+ * and validates against `inbodyRecordInputSchema` with typed localization error codes.
  */
 export function parseInBodyReviewFormToMetric(
   form: InBodyReviewFormValues,
   weightUnit: WeightUnit,
   nowMs = Date.now(),
+  timezoneOffsetMinutes = 0,
 ): ParseInBodyReviewFormResult {
-  const normalizedMeasuredAt = normalizeInBodyDateString(form.measuredAt, nowMs);
+  const normalizedMeasuredAt = normalizeInBodyDateString(
+    form.measuredAt,
+    nowMs,
+    timezoneOffsetMinutes,
+  );
   if (normalizedMeasuredAt === null) {
-    return { ok: false, error: 'Invalid or missing measuredAt date' };
+    return {
+      ok: false,
+      errorCode: 'INVALID_DATE',
+      error: 'Invalid or missing measuredAt date',
+    };
   }
 
   const weight = parseSignedDecimalInput(form.weight);
@@ -343,11 +495,19 @@ export function parseInBodyReviewFormToMetric(
     !fatCtrl.ok ||
     !muscleCtrl.ok
   ) {
-    return { ok: false, error: 'One or more numeric fields contain invalid values' };
+    return {
+      ok: false,
+      errorCode: 'INVALID_NUMBER',
+      error: 'One or more numeric fields contain invalid values',
+    };
   }
 
   if (weight.value === null) {
-    return { ok: false, error: 'Weight is required' };
+    return {
+      ok: false,
+      errorCode: 'WEIGHT_REQUIRED',
+      error: 'Weight is required',
+    };
   }
 
   const trimmedDevice = form.deviceModel.trim();
@@ -371,7 +531,26 @@ export function parseInBodyReviewFormToMetric(
   const validated = inbodyRecordInputSchema.safeParse(candidate);
   if (!validated.success) {
     const first = validated.error.issues[0];
-    return { ok: false, error: first?.message ?? 'Invalid InBody metrics' };
+    const hasDateIssue = validated.error.issues.some((issue) => issue.path[0] === 'measuredAt');
+    if (hasDateIssue) {
+      return {
+        ok: false,
+        errorCode: 'INVALID_DATE',
+        error: first?.message ?? 'Invalid or missing measuredAt date',
+      };
+    }
+
+    const hasPhysiologicalMismatch = validated.error.issues.some(
+      (issue) =>
+        issue.code === 'custom' &&
+        (issue.path[0] === 'bodyFatMassKg' || issue.path[0] === 'skeletalMuscleMassKg'),
+    );
+
+    return {
+      ok: false,
+      errorCode: hasPhysiologicalMismatch ? 'PHYSIOLOGICAL_MISMATCH' : 'BOUNDS_EXCEEDED',
+      error: first?.message ?? 'Invalid InBody metrics',
+    };
   }
 
   return { ok: true, data: validated.data };

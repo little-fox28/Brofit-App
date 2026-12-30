@@ -205,8 +205,8 @@ describe('InBody offline, partial extraction, rotated resize, error recovery & b
         allowManualEntry: true,
       });
 
-      expect(mapInBodyScanError({ code: 'AI_TIMEOUT' })).toEqual({
-        code: 'AI_TIMEOUT',
+      expect(mapInBodyScanError({ code: 'OCR_TIMEOUT' })).toEqual({
+        code: 'OCR_TIMEOUT',
         allowRetake: true,
         allowManualEntry: true,
       });
@@ -225,8 +225,8 @@ describe('InBody offline, partial extraction, rotated resize, error recovery & b
         allowManualEntry: true,
       });
 
-      expect(mapInBodyScanError({ code: 'AI_SERVICE_UNAVAILABLE' })).toEqual({
-        code: 'AI_SERVICE_UNAVAILABLE',
+      expect(mapInBodyScanError({ code: 'OCR_UNAVAILABLE' })).toEqual({
+        code: 'OCR_UNAVAILABLE',
         allowRetake: true,
         allowManualEntry: true,
       });
