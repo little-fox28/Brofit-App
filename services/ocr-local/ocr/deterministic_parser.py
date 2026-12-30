@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from typing import Any, Sequence
 
@@ -31,6 +32,21 @@ from .section_parsers import (
 )
 
 MIN_OCR_CHARS = 20
+LOW_RESOLUTION_PX = 600
+SUPPORTED_INBODY_MODELS = frozenset({"InBody 270", "InBody 270S"})
+SINGLE_SECTION_UNCORROBORATED_KEYS: tuple[str, ...] = (
+    "inbodyScore",
+    "visceralFatLevel",
+    "bmrKcal",
+    "recommendedCalorieKcal",
+    "waistHipRatio",
+    "fatControlKg",
+    "muscleControlKg",
+)
+_COMPETITOR_BRAND_RE = re.compile(
+    r"\b(accuniq|tanita|omron|jawon|boditrax|evolt)\b",
+    re.IGNORECASE,
+)
 
 
 def _count_extracted_metrics(response: OcrExtractResponse) -> int:
@@ -54,6 +70,16 @@ def _parse_upright_boxes(
 
     med_h = apply_keystone_deskew(boxes, img_w)
     combined_folded = " ".join(b.folded for b in boxes)
+
+    # Reject third-party competitor body composition sheets even if generic labels match
+    competitor_match = _COMPETITOR_BRAND_RE.search(combined_folded)
+    if competitor_match:
+        brand = competitor_match.group(1).upper()
+        return OcrExtractResponse(
+            isValidInBodySheet=False,
+            reason=f"Unsupported third-party body composition sheet detected ({brand}). Only InBody sheets are supported.",
+        )
+
     is_imperial_lbs = bool(IMPERIAL_LBS_RE.search(combined_folded))
     mass_scale = LBS_TO_KG if is_imperial_lbs else 1.0
 
@@ -93,9 +119,9 @@ def _parse_upright_boxes(
     warnings: list[str] = list(extra_warnings)
 
     height_cm = parse_header_metadata(boxes, header_boxes, body_boxes, med_h, metrics, confidence)
-    parse_left_pane_metrics(left_boxes, med_h, mass_scale, height_cm, metrics, confidence)
+    parse_left_pane_metrics(left_boxes, med_h, mass_scale, height_cm, metrics, confidence, warnings)
     parse_right_pane_metrics(right_boxes, med_h, mass_scale, metrics, confidence, warnings)
-    enforce_physiological_sanity(metrics, confidence, warnings)
+    enforce_physiological_sanity(metrics, confidence, warnings, height_cm=height_cm)
 
     physio_found = sum(1 for k in PHYSIOLOGICAL_METRIC_KEYS if metrics[k] is not None)
     has_identity = metrics["deviceModel"] is not None and metrics["measuredAt"] is not None
@@ -111,6 +137,27 @@ def _parse_upright_boxes(
         for k in ("weightKg", "skeletalMuscleMassKg", "bodyFatMassKg", "fatControlKg", "muscleControlKg")
     ):
         warnings.append("Converted imperial mass values from lbs to canonical kg.")
+
+    # Warn on non-270/270S InBody models (still extract normally)
+    device_model = metrics.get("deviceModel")
+    if isinstance(device_model, str) and device_model not in SUPPORTED_INBODY_MODELS:
+        warnings.append(
+            f"Detected {device_model} (unverified layout; parser is tuned for InBody 270/270S). Please verify extracted values."
+        )
+
+    # Cap uncorroborated single-section metrics at 'medium' (never 'high')
+    for key in SINGLE_SECTION_UNCORROBORATED_KEYS:
+        if confidence.get(key) == "high":
+            confidence[key] = "medium"
+
+    # Low-resolution (< 600px) guardrail: warn and cap all confidences at 'medium'/'low'
+    if max(img_w, img_h) < LOW_RESOLUTION_PX:
+        warnings.append(
+            f"Low image resolution detected ({img_w}x{img_h}px, < 600px); extracted metrics may be inaccurate."
+        )
+        for key in INBODY_METRIC_KEYS:
+            if confidence.get(key) == "high":
+                confidence[key] = "medium"
 
     return OcrExtractResponse(
         isValidInBodySheet=True,
@@ -217,18 +264,24 @@ def extract_inbody_sheet(
 
     result = _parse_upright_boxes(initial_boxes, img_w, img_h)
 
-    if not result.isValidInBodySheet and len(initial_boxes) >= 6:
+    if len(initial_boxes) >= 6:
+        initial_count = _count_extracted_metrics(result)
         anchor_ys = [b.cy for b in initial_boxes if HEADER_ANCHOR_RE.search(b.folded)]
-        if anchor_ys and float(statistics.median(anchor_ys)) > 0.72 * float(img_h):
+        header_inverted = bool(anchor_ys) and float(statistics.median(anchor_ys)) > 0.55 * float(img_h)
+        needs_180_retry = not result.isValidInBodySheet or initial_count < 4 or header_inverted
+
+        if needs_180_retry:
             rotated_180 = np.ascontiguousarray(np.rot90(rgb_image, k=2))
             det_180 = ocr_engine.detect(rotated_180)
             res_180 = _parse_upright_boxes(
                 build_spatial_boxes(det_180),
                 int(rotated_180.shape[1]),
                 int(rotated_180.shape[0]),
-                extra_warnings=("Image orientation was rotated 180 degrees upright automatically.",),
+                extra_warnings=("Image was automatically rotated 180° upright for parsing.",),
             )
-            if res_180.isValidInBodySheet:
+            if res_180.isValidInBodySheet and (
+                not result.isValidInBodySheet or _count_extracted_metrics(res_180) > initial_count
+            ):
                 return res_180
 
     return result

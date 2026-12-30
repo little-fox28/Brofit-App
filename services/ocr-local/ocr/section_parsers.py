@@ -133,6 +133,32 @@ def parse_header_metadata(
     return height_cm
 
 
+def _check_cross_section_disagreement(
+    field_name: str,
+    cands: Sequence[tuple[float, float]],
+    chosen_val: float,
+    conf: ConfidenceLevel,
+    warnings: list[str] | None,
+) -> ConfidenceLevel:
+    """Downgrade confidence and emit a warning when cross-section candidates disagree by > 0.5."""
+    if len(cands) < 2:
+        return conf
+    vals = [v for v, _ in cands]
+    spread = max(vals) - min(vals)
+    if spread <= 0.5:
+        return conf
+
+    distinct = sorted({round(v, 2) for v in vals})
+    if warnings is not None:
+        warnings.append(
+            f"Discrepancy detected for {field_name}: cross-section OCR candidates {distinct} "
+            f"disagree by {spread:.2f} (selected {chosen_val}). Please verify."
+        )
+    if conf == "high":
+        return "medium"
+    return conf
+
+
 def parse_left_pane_metrics(
     left_boxes: Sequence[SpatialBox],
     med_h: float,
@@ -140,6 +166,7 @@ def parse_left_pane_metrics(
     height_cm: float | None,
     metrics: dict[str, Any],
     confidence: dict[str, ConfidenceLevel],
+    warnings: list[str] | None = None,
 ) -> None:
     """Extract Weight, Skeletal Muscle Mass, Body Fat Mass, BMI, and PBF from Left Pane."""
     left_lines = cluster_spatial_lines(left_boxes, med_h)
@@ -276,10 +303,13 @@ def parse_left_pane_metrics(
 
     w_val, w_conf = pick_consensus(weight_candidates)
     if w_val is not None:
+        w_conf = _check_cross_section_disagreement("weightKg", weight_candidates, w_val, w_conf, warnings)
         metrics["weightKg"], confidence["weightKg"] = w_val, w_conf
 
-    bfm_val, bfm_conf = pick_consensus([(v, c) for v, c in bfm_candidates if w_val is None or v < w_val])
+    bfm_valid = [(v, c) for v, c in bfm_candidates if w_val is None or v < w_val]
+    bfm_val, bfm_conf = pick_consensus(bfm_valid)
     if bfm_val is not None:
+        bfm_conf = _check_cross_section_disagreement("bodyFatMassKg", bfm_valid, bfm_val, bfm_conf, warnings)
         metrics["bodyFatMassKg"], confidence["bodyFatMassKg"] = bfm_val, bfm_conf
 
     smm_valid = [
@@ -290,6 +320,7 @@ def parse_left_pane_metrics(
     ]
     smm_val, smm_conf = pick_consensus(smm_valid)
     if smm_val is not None:
+        smm_conf = _check_cross_section_disagreement("skeletalMuscleMassKg", smm_valid, smm_val, smm_conf, warnings)
         metrics["skeletalMuscleMassKg"], confidence["skeletalMuscleMassKg"] = smm_val, smm_conf
 
     if pbf_candidates:
@@ -304,6 +335,14 @@ def parse_left_pane_metrics(
                 )
         if metrics["bodyFatPercentage"] is None:
             metrics["bodyFatPercentage"], confidence["bodyFatPercentage"] = pick_consensus(pbf_candidates)
+        if metrics["bodyFatPercentage"] is not None:
+            confidence["bodyFatPercentage"] = _check_cross_section_disagreement(
+                "bodyFatPercentage",
+                pbf_candidates,
+                float(metrics["bodyFatPercentage"]),
+                confidence["bodyFatPercentage"],
+                warnings,
+            )
 
     if bmi_candidates:
         expected_bmi = (
@@ -320,6 +359,15 @@ def parse_left_pane_metrics(
         if metrics["bmi"] is None:
             best_v, best_c, _ = max(bmi_candidates, key=lambda item: item[2])
             metrics["bmi"], confidence["bmi"] = round(best_v, 2), score_to_confidence(best_c)
+        if metrics["bmi"] is not None:
+            bmi_pairs = [(v, c) for v, c, _ in bmi_candidates]
+            confidence["bmi"] = _check_cross_section_disagreement(
+                "bmi",
+                bmi_pairs,
+                float(metrics["bmi"]),
+                confidence["bmi"],
+                warnings,
+            )
 
 
 def parse_right_pane_metrics(
@@ -432,13 +480,14 @@ def enforce_physiological_sanity(
     metrics: dict[str, Any],
     confidence: dict[str, ConfidenceLevel],
     warnings: list[str],
+    height_cm: float | None = None,
 ) -> None:
-    """Enforce BFM < Weight, SMM < Weight, SMM + BFM <= Weight, and low confidence for nulls."""
+    """Enforce BFM < Weight, SMM < Weight, SMM + BFM <= Weight, physics warnings, and low confidence for nulls."""
     w_num = metrics["weightKg"]
     smm_num = metrics["skeletalMuscleMassKg"]
     bfm_num = metrics["bodyFatMassKg"]
 
-    if isinstance(w_num, (int, float)):
+    if isinstance(w_num, (int, float)) and w_num > 0:
         if isinstance(bfm_num, (int, float)) and bfm_num >= w_num:
             warnings.append(
                 f"Discarded bodyFatMassKg ({bfm_num}) >= weightKg ({w_num}) during physiological check."
@@ -464,6 +513,30 @@ def enforce_physiological_sanity(
                 confidence["skeletalMuscleMassKg"] = "low"
             elif (smm_num + bfm_num) > w_num:
                 metrics["skeletalMuscleMassKg"] = round(float(w_num) - float(bfm_num), 2)
+
+        # Physics contradiction checks (applies even when only a single candidate exists)
+        pbf_num = metrics["bodyFatPercentage"]
+        if isinstance(bfm_num, (int, float)) and isinstance(pbf_num, (int, float)):
+            expected_pbf = 100.0 * float(bfm_num) / float(w_num)
+            if abs(float(pbf_num) - expected_pbf) > 2.5:
+                confidence["bodyFatPercentage"] = "low"
+                warnings.append(
+                    f"PBF / body fat percentage ({pbf_num}%) contradicts 100 * BFM / weight ({expected_pbf:.1f}%). Please verify."
+                )
+
+        bmi_num = metrics["bmi"]
+        if (
+            height_cm is not None
+            and height_cm > 50.0
+            and isinstance(bmi_num, (int, float))
+        ):
+            height_m = height_cm / 100.0
+            expected_bmi = float(w_num) / (height_m ** 2)
+            if abs(float(bmi_num) - expected_bmi) > 1.5:
+                confidence["bmi"] = "low"
+                warnings.append(
+                    f"BMI ({bmi_num}) contradicts weight / height² ({expected_bmi:.1f}). Please verify."
+                )
 
     for key in INBODY_METRIC_KEYS:
         if metrics[key] is None:
