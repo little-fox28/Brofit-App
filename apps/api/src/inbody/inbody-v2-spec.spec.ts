@@ -173,7 +173,7 @@ describe('Spec 003 v2 — POST /api/v1/inbody/scan Black-Box Contract (Zero LLM)
     );
   });
 
-  it('TC-V2-A04 [Hardening — FN-03.3, AC-9, R7.1]: returns 503 with code OCR_UNAVAILABLE (never legacy AI_SERVICE_UNAVAILABLE) when OCR service is unreachable or unhealthy', async () => {
+  it('TC-V2-A04 [Hardening — FN-03.3, AC-9, R7.1]: returns 503 with code OCR_UNAVAILABLE (never legacy OCR_UNAVAILABLE) when OCR service is unreachable or unhealthy', async () => {
     const validBase64 = Buffer.from('inbody-photo').toString('base64');
 
     fetchMock.mockRejectedValueOnce(new TypeError('fetch failed: ECONNREFUSED'));
@@ -197,7 +197,7 @@ describe('Spec 003 v2 — POST /api/v1/inbody/scan Black-Box Contract (Zero LLM)
     expect((resUpstream503.body as { code?: unknown }).code).toBe('OCR_UNAVAILABLE');
   });
 
-  it('TC-V2-A05 [Hardening — FN-03.3, AC-9, R7.1]: returns 504 with code OCR_TIMEOUT (never legacy AI_TIMEOUT) when OCR extraction exceeds deadline', async () => {
+  it('TC-V2-A05 [Hardening — FN-03.3, AC-9, R7.1]: returns 504 with code OCR_TIMEOUT (never legacy OCR_TIMEOUT) when OCR extraction exceeds deadline', async () => {
     const validBase64 = Buffer.from('inbody-photo').toString('base64');
 
     const timeoutErr = new Error('The operation was aborted due to timeout');

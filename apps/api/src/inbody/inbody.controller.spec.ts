@@ -1,4 +1,10 @@
 import {
+  InBodyExtractionSchema,
+  inbodyScanRequestSchema,
+  type InBodyExtractionDto,
+  type InBodyScanRequest,
+} from '@brofit/shared';
+import {
   BadRequestException,
   GatewayTimeoutException,
   ServiceUnavailableException,
@@ -6,12 +12,6 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import {
-  InBodyExtractionSchema,
-  inbodyScanRequestSchema,
-  type InBodyExtractionDto,
-  type InBodyScanRequest,
-} from '@brofit/shared';
 import { vi } from 'vitest';
 import {
   INBODY_OCR_EXTRACTOR,
@@ -249,13 +249,13 @@ describe('InBodyController (Spec 003 — POST /api/v1/inbody/scan)', () => {
     });
   });
 
-  it('throws 504 AI_TIMEOUT when the local OCR extractor times out', async () => {
+  it('throws 504 OCR_TIMEOUT when the local OCR extractor times out', async () => {
     extractMock.mockRejectedValueOnce(new InBodyOcrTimeoutError('Local OCR service timed out'));
 
     await expect(controller.scan(VALID_REQUEST)).rejects.toThrow(GatewayTimeoutException);
   });
 
-  it('throws 503 AI_SERVICE_UNAVAILABLE when the local OCR extractor fails or is unreachable', async () => {
+  it('throws 503 OCR_UNAVAILABLE when the local OCR extractor fails or is unreachable', async () => {
     extractMock.mockRejectedValueOnce(
       new InBodyOcrUnavailableError('Local OCR service unreachable'),
     );

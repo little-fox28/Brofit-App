@@ -70,13 +70,13 @@ export interface ReconcileProfileWeightInput {
 
 export type ProfileWeightReconciliationResult =
   | {
-      readonly action: 'update_profile';
-      readonly currentWeightKg: number;
-      readonly weightUpdatedAt: number;
-    }
+    readonly action: 'update_profile';
+    readonly currentWeightKg: number;
+    readonly weightUpdatedAt: number;
+  }
   | {
-      readonly action: 'preserve_manual';
-    };
+    readonly action: 'preserve_manual';
+  };
 
 type ReconcileProfileWeightFn = (
   input: ReconcileProfileWeightInput,
@@ -438,7 +438,7 @@ describe('Spec 003 v2 — @brofit/shared Domain & Contract Suite (Spec-First)', 
   });
 
   describe('[Hardening] Pure-OCR Error Codes & Localized Validation Codes (FN-03.3, FN-04.3, AC-7, AC-9)', () => {
-    it('TC-V2-S09 [Hardening]: emits OCR_TIMEOUT and OCR_UNAVAILABLE (purging legacy AI_TIMEOUT / AI_SERVICE_UNAVAILABLE codes)', () => {
+    it('TC-V2-S09 [Hardening]: emits OCR_TIMEOUT and OCR_UNAVAILABLE (purging legacy OCR_TIMEOUT / OCR_UNAVAILABLE codes)', () => {
       const timeoutErr = new Error('OCR request exceeded 60s');
       timeoutErr.name = 'TimeoutError';
 

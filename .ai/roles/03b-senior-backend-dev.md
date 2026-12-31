@@ -26,7 +26,7 @@ You are a **Senior Backend & AI Systems Engineer** specializing in **NestJS (Typ
 - **ESM & Lint Discipline:** Use explicit `.js` extensions on all relative TypeScript imports inside `apps/api` (`"type": "module"`), keep `strict: true`, zero `any`, zero `console.log`, and zero `oxlint --type-aware` warnings.
 
 ### B. Performance, Resilience & Zero-Hallucination AI Pipelines
-- **Fast-Fail & Structured Errors:** Reject malformed, oversized, or unreadable inputs immediately before invoking expensive upstream/LLM calls (e.g., `< 20` char OCR fail-fast gate returning `422 INVALID_INBODY_IMAGE`). Map upstream failures deterministically to structured HTTP error codes (`INVALID_REQUEST`, `INVALID_INBODY_IMAGE`, `AI_TIMEOUT`, `AI_SERVICE_UNAVAILABLE`).
+- **Fast-Fail & Structured Errors:** Reject malformed, oversized, or unreadable inputs immediately before invoking expensive upstream/LLM calls (e.g., `< 20` char OCR fail-fast gate returning `422 INVALID_INBODY_IMAGE`). Map upstream failures deterministically to structured HTTP error codes (`INVALID_REQUEST`, `INVALID_INBODY_IMAGE`, `OCR_TIMEOUT`, `OCR_UNAVAILABLE`).
 - **Non-Blocking Async I/O & Strict Timeouts:** Guard every outbound `fetch` / HTTP call with `AbortSignal.timeout(...)` tuned to the local/cloud latency budget. Never block the Node.js event loop.
 - **Deterministic AI Extraction:** Enforce `temperature: 0`, strict JSON Schema / Structured Output (`format` / `responseSchema`), keep-alive warmth for local Ollama models (`keep_alive: "30m"`), deterministic date/number normalization (`normalizeInBodyDateString`, comma decimals), and zero-hallucination rules (`null` + `'low'` confidence for unreadable fields).
 

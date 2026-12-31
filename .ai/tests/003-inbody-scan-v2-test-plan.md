@@ -57,7 +57,7 @@
 | **TC-V2-S06** | `Hardening` | `AC-5`, `FN-05.2`, `R5.1` | Incoming `(T + 61_000ms, 79.2 kg)`, `(T + 15_000ms, 79.4 kg)`, or exact timestamp/weight match against a soft-deleted row (`deletedAt !== null`) | Returns `null` for all 3 cases (saves cleanly as new). |
 | **TC-V2-S07** | `Hardening` | `AC-6`, `FN-01.2`, `R5.3` | `reconcileProfileWeightAfterInBodyMutation` when soft-deleting latest `Dec 2026` scan (`77.5 kg`) with remaining active `Nov 2026` (`79.2 kg`) & `Dec 2025` (`82.0 kg`) records | Returns `{ action: 'update_profile', currentWeightKg: 79.2, weightUpdatedAt: T_2026_NOV }`. |
 | **TC-V2-S08** | `Hardening` | `AC-6`, `FN-01.2`, `R5.3` | (a) Soft-deleting the last remaining InBody record (`remainingRecords: []`); (b) Editing latest record weight `77.5 → 76.8 kg` | (a) `{ action: 'preserve_manual' }`; (b) `{ action: 'update_profile', currentWeightKg: 76.8, weightUpdatedAt: T_2026_DEC }`. |
-| **TC-V2-S09** | `Hardening` | `AC-9`, `FN-03.3`, `R7.1` | `mapInBodyScanError` given `TimeoutError`, `{ code: 'OCR_TIMEOUT' }`, `{ code: 'OCR_UNAVAILABLE' }`, and `TypeError('Network request failed')` | Emits `'OCR_TIMEOUT'` and `'OCR_UNAVAILABLE'` (`allowRetake: true`, `allowManualEntry: true`) — never legacy `'AI_TIMEOUT'` / `'AI_SERVICE_UNAVAILABLE'`. |
+| **TC-V2-S09** | `Hardening` | `AC-9`, `FN-03.3`, `R7.1` | `mapInBodyScanError` given `TimeoutError`, `{ code: 'OCR_TIMEOUT' }`, `{ code: 'OCR_UNAVAILABLE' }`, and `TypeError('Network request failed')` | Emits `'OCR_TIMEOUT'` and `'OCR_UNAVAILABLE'` (`allowRetake: true`, `allowManualEntry: true`) — never legacy `'OCR_TIMEOUT'` / `'OCR_UNAVAILABLE'`. |
 | **TC-V2-S10** | `Hardening` | `AC-7`, `FN-04.3`, `R4.5` | `parseInBodyReviewFormToMetric` with blank weight, invalid date `2026.02.30`, non-numeric `'abc'`, `weight: '450'`, and `SMM (45) + BFM (30) > Weight (70)` | Returns `{ ok: false, errorCode }` matching `'WEIGHT_REQUIRED'`, `'INVALID_DATE'`, `'INVALID_NUMBER'`, `'BOUNDS_EXCEEDED'`, `'PHYSIOLOGICAL_MISMATCH'`. |
 
 ---
@@ -69,8 +69,8 @@
 | **TC-V2-A01** | `MVP` | `AC-2`, `FN-03.1`, `R6.4` | `> 100kb` (`160 KB` raw → `213 KB` base64) valid JPEG; mocked `POST /extract` returns 14-field JSON | HTTP `200` matching `InBodyExtractionSchema`; **strictly 1 outbound HTTP call** to `${OCR_SERVICE_URL}/extract`. |
 | **TC-V2-A02** | `MVP` | `FN-03.3`, `R6.4` | Empty `imageBase64`, `mimeType: 'application/pdf'`, or malformed base64 `'%%%not-valid-base64%%%'` | HTTP `400`; `fetch` is **never** called. |
 | **TC-V2-A03** | `MVP` | `AC-2`, `FN-03.3` | Mocked `POST /extract` returns `{ isValidInBodySheet: false, reason: '...' }` | HTTP `422` with `{ code: 'INVALID_INBODY_IMAGE' }`. |
-| **TC-V2-A04** | `Hardening` | `AC-9`, `FN-03.3`, `R7.1` | Upstream `fetch` throws `ECONNREFUSED` or returns HTTP `503` | HTTP `503` with `{ code: 'OCR_UNAVAILABLE' }` (NOT `'AI_SERVICE_UNAVAILABLE'`). |
-| **TC-V2-A05** | `Hardening` | `AC-9`, `FN-03.3`, `R7.1` | Upstream `fetch` rejects with `TimeoutError` | HTTP `504` with `{ code: 'OCR_TIMEOUT' }` (NOT `'AI_TIMEOUT'`). |
+| **TC-V2-A04** | `Hardening` | `AC-9`, `FN-03.3`, `R7.1` | Upstream `fetch` throws `ECONNREFUSED` or returns HTTP `503` | HTTP `503` with `{ code: 'OCR_UNAVAILABLE' }` (NOT `'OCR_UNAVAILABLE'`). |
+| **TC-V2-A05** | `Hardening` | `AC-9`, `FN-03.3`, `R7.1` | Upstream `fetch` rejects with `TimeoutError` | HTTP `504` with `{ code: 'OCR_TIMEOUT' }` (NOT `'OCR_TIMEOUT'`). |
 | **TC-V2-A06** | `Hardening` | `AC-4`, Sec 4.2, `R3.7` | Request `{ imageBase64, mimeType: 'image/jpeg', timezoneOffsetMinutes: -420 }`; upstream returns printed `'24. 12. 2025 07:42'` | HTTP `200` with `metrics.measuredAt === '2025-12-24T00:42:00.000Z'`. |
 | **TC-V2-A07** | `Hardening` | `AC-9`, Sec 4.4, `R6.1`, `R8.5` | Request containing distinctive `SENSITIVE_BIOMETRIC_INBODY_PHOTO_PAYLOAD_DO_NOT_LOG` marker triggering error | HTTP `503`; console / stdout / stderr logs contain **zero** occurrences of raw or base64 image data. |
 
@@ -140,7 +140,7 @@ All 3 spec-first suites compile cleanly (`pnpm -r run typecheck` → **Exit `0` 
 3. **`TC-V2-S07` & `TC-V2-S08` — Missing History Edit/Soft-Delete Profile Weight Reconciliation (`AC-6`, `R5.3`):**
    - `Error: Spec 003 v2 (FN-01.2 / AC-6): Expected reconcileProfileWeightAfterInBodyMutation to be exported from @brofit/shared`.
 4. **`TC-V2-S09` & `TC-V2-A04` & `TC-V2-A05` — Legacy `AI_*` Error Codes Still Emitted (`AC-9`, `FN-03.3`, `R7.1`):**
-   - `AssertionError: expected 'AI_TIMEOUT' to be 'OCR_TIMEOUT'` and `AssertionError: expected 'AI_SERVICE_UNAVAILABLE' to be 'OCR_UNAVAILABLE'`.
+   - `AssertionError: expected 'OCR_TIMEOUT' to be 'OCR_TIMEOUT'` and `AssertionError: expected 'OCR_UNAVAILABLE' to be 'OCR_UNAVAILABLE'`.
 5. **`TC-V2-S10` — Untyped English Validation Strings (`AC-7`, `FN-04.3`, `R4.5`):**
    - `AssertionError: expected undefined to be 'WEIGHT_REQUIRED'` (`parseInBodyReviewFormToMetric` lacks typed `errorCode` for VI/EN `i18next` translation).
 6. **`TC-V2-O01b` — `180°` Upside-Down Sheet Fails 2D Spatial Extraction (`AC-2`, `R1.6`):**

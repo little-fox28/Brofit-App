@@ -31,7 +31,7 @@ Enable Brofit users to upload or photograph an InBody body composition sheet (in
        13. `muscleControlKg` (Muscle Control / Kiểm soát cơ, signed kg — negative/zero/positive)
        14. `deviceModel` (InBody model identifier, e.g., `'InBody 270'`, `'InBody 270S'`)
    - Return per-field `confidence` flags (`'high' | 'medium' | 'low'`) for all 14 keys and `null` for unreadable fields instead of hallucinating values.
-   - Return structured HTTP errors: `400` (`INVALID_REQUEST`), `422` (`INVALID_INBODY_IMAGE`), `503` (`AI_SERVICE_UNAVAILABLE`), `504` (`AI_TIMEOUT`).
+   - Return structured HTTP errors: `400` (`INVALID_REQUEST`), `422` (`INVALID_INBODY_IMAGE`), `503` (`OCR_UNAVAILABLE`), `504` (`OCR_TIMEOUT`).
 4. **Review & Confirm Screen (`apps/mobile/src/app/inbody-review.tsx`):**
    - Display an **Apple HIG Inset Grouped** form pre-filled with extracted core + extended metrics (mass fields including signed `fatControlKg`/`muscleControlKg` converted to the user's preferred `weightUnit` `kg`/`lbs`, always stored in canonical metric).
    - Highlight any `null` or `confidence === 'low'` fields subtly so the user can manually fill or correct them before saving.
@@ -88,7 +88,7 @@ Enable Brofit users to upload or photograph an InBody body composition sheet (in
 10. **Out-of-Order Historical Scan & Manual Weight Independence:** Scanning an older historical sheet (e.g., a 2025 sheet `24. 12. 2025 07:42` when a 2026 weight `2026.11.28. 21:03` already exists) or a sheet older than Profile's manual `weightUpdatedAt` MUST save to `inbody_records` WITHOUT overwriting Profile's newer `currentWeightKg`. Editing unrelated Profile fields (`displayName`, `equipment`) must NOT advance `weightUpdatedAt`.
 11. **InBody Sheet Printed in Imperial (`lbs`):** Vision AI normalizes all mass metrics (including `fatControlKg` and `muscleControlKg`) into canonical `kg` with a warning note; Review UI converts signed mass metrics cleanly between `kg` and `lbs`.
 12. **Oversized / Invalid Upload Payload:** Reject empty base64, corrupted base64, non-image MIME (`application/pdf`), and oversized payloads (`> 5_500_000` chars) with `400 INVALID_REQUEST` before invoking the Vision provider.
-13. **Request Timeout / User Abort Mid-Scan:** Support cancelling an in-flight scan via `AbortController` (`CANCELLED`) and handle Vision LLM timeouts (`504 AI_TIMEOUT`) or provider outages (`503 AI_SERVICE_UNAVAILABLE`) with Retake / Enter Manually recovery.
+13. **Request Timeout / User Abort Mid-Scan:** Support cancelling an in-flight scan via `AbortController` (`CANCELLED`) and handle Vision LLM timeouts (`504 OCR_TIMEOUT`) or provider outages (`503 OCR_UNAVAILABLE`) with Retake / Enter Manually recovery.
 14. **Atomic Save Failure Resilience:** Saving to `inbody_records` and syncing `user_profiles.currentWeightKg` executes inside a single SQLite transaction so a failure leaves no partial write.
 
 ## 6. Acceptance Criteria (AC)

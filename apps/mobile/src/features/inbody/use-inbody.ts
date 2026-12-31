@@ -1,3 +1,5 @@
+import { ENV } from '@/config/env';
+import { queryKeys } from '@/lib/query-client';
 import {
   InBodyExtractionSchema,
   mapInBodyScanError,
@@ -7,8 +9,6 @@ import {
   type MappedInBodyScanError,
 } from '@brofit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ENV } from '@/config/env';
-import { queryKeys } from '@/lib/query-client';
 import {
   getLatestInBodyRecord,
   listInBodyRecords,
@@ -44,8 +44,8 @@ function resolveErrorCodeFromStatus(status: number, rawCode: unknown): string {
     return rawCode;
   }
   if (status === 422) return 'INVALID_INBODY_IMAGE';
-  if (status === 504 || status === 408) return 'AI_TIMEOUT';
-  return 'AI_SERVICE_UNAVAILABLE';
+  if (status === 504 || status === 408) return 'OCR_TIMEOUT';
+  return 'OCR_UNAVAILABLE';
 }
 
 async function scanInBodySheet({
@@ -104,7 +104,7 @@ async function scanInBodySheet({
     if (!parsed.success) {
       throw new InBodyScanHttpError(
         503,
-        'AI_SERVICE_UNAVAILABLE',
+        'OCR_UNAVAILABLE',
         'InBody API returned an unexpected payload.',
       );
     }

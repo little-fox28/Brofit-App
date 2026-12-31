@@ -1,3 +1,4 @@
+import { useToast } from '@/components/feedback/toast-provider';
 import {
   computeInBodyResizeTarget,
   mapInBodyScanError,
@@ -13,7 +14,6 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActionSheetIOS, Alert, Platform } from 'react-native';
-import { useToast } from '@/components/feedback/toast-provider';
 import { useInBodyDraftStore } from './inbody-draft.store';
 import { useScanInBodyMutation } from './use-inbody';
 
@@ -53,6 +53,7 @@ async function compressInBodyImageAsset(
     return {
       imageBase64: saved.base64,
       mimeType: 'image/jpeg',
+      timezoneOffsetMinutes: new Date().getTimezoneOffset()
     };
   } finally {
     rendered?.release();
@@ -150,7 +151,7 @@ export function useInBodyScanner(): UseInBodyScannerResult {
       if (mapped.code === 'INVALID_INBODY_IMAGE') {
         title = t('inbody.errors.invalidImageTitle');
         message = t('inbody.errors.invalidImageMessage');
-      } else if (mapped.code === 'AI_TIMEOUT') {
+      } else if (mapped.code === 'OCR_TIMEOUT') {
         title = t('inbody.errors.timeoutTitle');
         message = t('inbody.errors.timeoutMessage');
       }

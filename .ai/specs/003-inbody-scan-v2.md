@@ -67,8 +67,8 @@ Enable Brofit users to capture or import a photo of a printed **InBody** body co
 3. **Structured HTTP Error Contract:**
    - `400 INVALID_REQUEST`: Invalid/oversized base64 or unsupported MIME type.
    - `422 INVALID_INBODY_IMAGE`: `< 20` OCR characters detected, `0` of 14 metrics extracted, or physiological validation failure.
-   - `503 OCR_UNAVAILABLE` *(currently emitted as `AI_SERVICE_UNAVAILABLE` — see Gap List)*: Local OCR service unreachable, unhealthy, or returned malformed envelope.
-   - `504 OCR_TIMEOUT` *(currently emitted as `AI_TIMEOUT` — see Gap List)*: Extraction exceeded deadline.
+   - `503 OCR_UNAVAILABLE` *(currently emitted as `OCR_UNAVAILABLE` — see Gap List)*: Local OCR service unreachable, unhealthy, or returned malformed envelope.
+   - `504 OCR_TIMEOUT` *(currently emitted as `OCR_TIMEOUT` — see Gap List)*: Extraction exceeded deadline.
 
 ### FN-04: Human-in-the-Loop Review & Edit Screen (`apps/mobile/src/app/inbody-review.tsx`)
 1. **Apple HIG Inset Grouped Form:** Render **8 Core Metrics** and **6 Extended Optional Metrics** converted to the user's preferred `weightUnit` (`kg` / `lbs`, including signed `fatControlKg` / `muscleControlKg`).
@@ -241,7 +241,7 @@ All mass metrics are **always stored in canonical kilograms (`kg`)**; conversion
 
 | Risk ID | Risk Description | Severity | Likelihood | Current Coverage Status | Required Mitigation / Requirement |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| **R7.1** | **Failure mode messaging** (`OFFLINE`, `PERMISSION_DENIED`, `INVALID_INBODY_IMAGE`, `OCR_TIMEOUT`, `OCR_UNAVAILABLE`, `CANCELLED`) | High | High | **Partial** *(all flows handled, but internal wire codes still use legacy `AI_TIMEOUT`/`AI_SERVICE_UNAVAILABLE` and `inbody-scan-overlay.tsx` JSDoc says "Vision AI")* | Clean up legacy `AI_*` error codes/comments to `OCR_TIMEOUT` / `OCR_UNAVAILABLE` (with backwards-safe mapping if needed) and verify VI/EN copy mentions OCR, not AI. |
+| **R7.1** | **Failure mode messaging** (`OFFLINE`, `PERMISSION_DENIED`, `INVALID_INBODY_IMAGE`, `OCR_TIMEOUT`, `OCR_UNAVAILABLE`, `CANCELLED`) | High | High | **Partial** *(all flows handled, but internal wire codes still use legacy `OCR_TIMEOUT`/`OCR_UNAVAILABLE` and `inbody-scan-overlay.tsx` JSDoc says "Vision AI")* | Clean up legacy `AI_*` error codes/comments to `OCR_TIMEOUT` / `OCR_UNAVAILABLE` (with backwards-safe mapping if needed) and verify VI/EN copy mentions OCR, not AI. |
 | **R7.2** | **Keyboard covering lower input fields** on small Android phones | Medium | High | **Partial** *(`KeyboardAvoidingView` has `behavior={Platform.OS === 'ios' ? 'padding' : undefined}`)* | Test on small Android viewports and ensure `behavior="height"` (or Android `softwareKeyboardLayoutMode: "resize"` + extra bottom scroll padding) keeps lower fields accessible. |
 | **R7.3** | **Accidental loss of manual edits** on Back / Retake press | Medium | High | **Missing** *(`handleCancelOrRetake` clears draft and pops immediately with no confirmation)* | Track `isDirty` state on Review form; if dirty, confirm `"Discard changes?"` before navigating back or retaking. |
 | **R7.4** | **Misleading `'high'` confidence on uncorroborated single-digit OCR errors** | Medium | Medium | **Partial** *(`score_to_confidence` returns `'high'` for any score `>= 0.90` even without corroboration)* | Cap uncorroborated single-section numeric fields at `'medium'` (reserve `'high'` for multi-section consensus or physics-verified fields). |
@@ -270,7 +270,7 @@ All mass metrics are **always stored in canonical kilograms (`kg`)**; conversion
 - [ ] **AC-6 `[Hardening Needed]`:** InBody History screen allows viewing past scans, editing records, and soft-deleting (`deleted_at`) with deterministic Profile weight reconciliation when the latest record is edited or deleted (**FN-01, R5.3**).
 - [ ] **AC-7 `[Hardening Needed]`:** Review screen localizes all validation errors in VI & EN (**R4.5**), prompts before discarding dirty manual edits (**R7.3**), persists in-progress drafts to `kv-store` for crash recovery (**R5.4**), and keeps lower fields visible above Android/iOS keyboards (**R7.2**).
 - [ ] **AC-8 `[Hardening Needed]`:** Deterministic parser flags single-candidate `PBF`/`BMI` contradictions (**R3.3**), multi-section disagreements `> 0.5` (**R3.6**), non-270/270S models (**R2.1**), unsupported third-party brands (**R2.3**), low-res `< 600px` images (**R1.7**), and caps uncorroborated single-section numeric confidence at `'medium'` (**R7.4**).
-- [ ] **AC-9 `[Hardening Needed]`:** `services/ocr-local` enforces `Image.MAX_IMAGE_PIXELS = 16_000_000` (**R6.3**), bounds concurrent OCR with `asyncio.Semaphore` (**R8.4**), gates diagnostic `POST /ocr` outside dev (**R6.2**), and logs non-PII operational metrics (**R8.5**); legacy `AI_TIMEOUT`/`AI_SERVICE_UNAVAILABLE` codes & Vision AI comments are cleaned up (**R7.1**).
+- [ ] **AC-9 `[Hardening Needed]`:** `services/ocr-local` enforces `Image.MAX_IMAGE_PIXELS = 16_000_000` (**R6.3**), bounds concurrent OCR with `asyncio.Semaphore` (**R8.4**), gates diagnostic `POST /ocr` outside dev (**R6.2**), and logs non-PII operational metrics (**R8.5**); legacy `OCR_TIMEOUT`/`OCR_UNAVAILABLE` codes & Vision AI comments are cleaned up (**R7.1**).
 - [ ] **AC-10 `[Future / Phase 2]`:** Cloud production security (JWT auth, `@nestjs/throttler` rate limiting, strict CORS allowlist — **R6.5**), `inbody_records` cloud sync queue (**R5.6**), extended InBody model/thermal layouts (**R2.1, R2.2**), and 4-corner perspective warp / live camera framing guide (**R1.1, R1.4**).
 
 ### 6.2 Gap Action List (Ready for Orchestrator Dispatch)
@@ -284,7 +284,7 @@ All mass metrics are **always stored in canonical kilograms (`kg`)**; conversion
    - Enforce `Image.MAX_IMAGE_PIXELS = 16_000_000` (**R6.3**) + `asyncio.Semaphore` concurrency limit (**R8.4**).
    - Gate `POST /ocr` behind dev-only env flag to prevent raw PII text exposure in prod (**R6.2**).
    - Emit structured non-PII latency/extraction metrics (**R8.5**).
-   - Rename legacy `AI_TIMEOUT`/`AI_SERVICE_UNAVAILABLE` error codes & stale `"Vision AI"` comments to Pure OCR naming (**R7.1**).
+   - Rename legacy `OCR_TIMEOUT`/`OCR_UNAVAILABLE` error codes & stale `"Vision AI"` comments to Pure OCR naming (**R7.1**).
 3. **Mobile UX, History & Offline Durability (`apps/mobile`):**
    - Implement **InBody History** screen (view / edit / soft-delete + Profile weight rollback rule) (**FN-01, R5.3**).
    - Add **Duplicate-Scan Detection** (`Replace / Save as New / Cancel`) (**R5.1**).

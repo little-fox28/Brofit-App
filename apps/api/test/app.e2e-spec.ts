@@ -171,7 +171,7 @@ describe('Brofit InBody Scan API (e2e)', () => {
     expect(parsed270s.metrics.deviceModel).toBe('InBody 270S');
   });
 
-  it('returns 422 INVALID_INBODY_IMAGE, 504 AI_TIMEOUT, and 503 AI_SERVICE_UNAVAILABLE cleanly', async () => {
+  it('returns 422 INVALID_INBODY_IMAGE, 504 OCR_TIMEOUT, and 503 OCR_UNAVAILABLE cleanly', async () => {
     const validPayload = {
       imageBase64: Buffer.from('inbody-photo').toString('base64'),
       mimeType: 'image/webp' as const,
@@ -192,7 +192,7 @@ describe('Brofit InBody Scan API (e2e)', () => {
       .post('/api/v1/inbody/scan')
       .send(validPayload)
       .expect(504);
-    expect(res504.body).toEqual(expect.objectContaining({ code: 'AI_TIMEOUT' }));
+    expect(res504.body).toEqual(expect.objectContaining({ code: 'OCR_TIMEOUT' }));
 
     extractMock.mockRejectedValueOnce(
       new InBodyOcrUnavailableError('Local OCR microservice unreachable'),
@@ -201,6 +201,6 @@ describe('Brofit InBody Scan API (e2e)', () => {
       .post('/api/v1/inbody/scan')
       .send(validPayload)
       .expect(503);
-    expect(res503.body).toEqual(expect.objectContaining({ code: 'AI_SERVICE_UNAVAILABLE' }));
+    expect(res503.body).toEqual(expect.objectContaining({ code: 'OCR_UNAVAILABLE' }));
   });
 });

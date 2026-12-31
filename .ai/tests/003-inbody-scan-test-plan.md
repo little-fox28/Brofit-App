@@ -80,7 +80,7 @@
 | **TC-023** | Missing required field (`weightKg` / `measuredAt`) | `weightKg: null` | `missingRequiredFields: ['weightKg']`, `canSaveDirectly: false` |
 | **TC-024** | All-14-null extraction | All 14 fields `null` | `{ status: 'invalid_image', errorCode: 'INVALID_INBODY_IMAGE' }` |
 | **TC-025** | 90°-rotated landscape & portrait resize calculation | Portrait `3024x4032`, 90°-rotated `4032x3024`, small `800x1100` (`maxDimension: 1280`) | Portrait → `{ height: 1280 }`, Landscape → `{ width: 1280 }`, Small → `null` (no upscale) |
-| **TC-026** | Error mapping | `INVALID_INBODY_IMAGE`, `AI_TIMEOUT`, `AbortError` (`CANCELLED`), `OFFLINE`, `AI_SERVICE_UNAVAILABLE` | Correct recovery flags (`allowRetake`, `allowManualEntry`) |
+| **TC-026** | Error mapping | `INVALID_INBODY_IMAGE`, `OCR_TIMEOUT`, `AbortError` (`CANCELLED`), `OFFLINE`, `OCR_UNAVAILABLE` | Correct recovery flags (`allowRetake`, `allowManualEntry`) |
 | **TC-027** | Signed `kg`/`lbs` & Vietnamese comma decimal round-trip | Convert `weightKg: 74.2`, `fatControlKg: -5.4`, `muscleControlKg: 4.2`, `bmi: 23.4`, `waistHipRatio: 0.86`, `recommendedCalorieKcal: 2150`, `deviceModel: 'InBody 270S'` to `lbs` & parse back (including comma decimals `'74,2'`, `'-5,4'`) | Preserves negative/positive signs and metric accuracy (`±0.1 kg`) without drifting unitless fields |
 
 ### Suite D — NestJS `InBodyController` Unit & Validation Tests (`apps/api/src/inbody/inbody.controller.spec.ts`)
@@ -92,7 +92,7 @@
 | **TC-030** | Bilingual InBody 270S (Vietnamese) & 90°-rotated photo | Vietnamese sheet with `deviceModel: 'InBody 270S'` + rotated photo warning | Returns valid 14-field `InBodyExtractionSchema` without false rejection |
 | **TC-031** | Partial extraction without hallucination | Vision provider returns `null` optional fields with `'low'` confidence | Preserves exact `null`s and `'low'` flags |
 | **TC-032** | Invalid / blurry / all-14-null image | Vision provider returns `isValidInBodySheet: false` or all 14 fields `null` | Throws `UnprocessableEntityException` (`422`, `code: 'INVALID_INBODY_IMAGE'`) |
-| **TC-033** | Vision LLM timeout & outage | Timeout error / upstream error | Throws `GatewayTimeoutException` (`504`, `AI_TIMEOUT`) / `ServiceUnavailableException` (`503`, `AI_SERVICE_UNAVAILABLE`) |
+| **TC-033** | Vision LLM timeout & outage | Timeout error / upstream error | Throws `GatewayTimeoutException` (`504`, `OCR_TIMEOUT`) / `ServiceUnavailableException` (`503`, `OCR_UNAVAILABLE`) |
 | **TC-034** | `StandardSchemaValidationPipe` request validation | Empty base64, `application/pdf`, or oversized payload (`> 5_500_000` chars) | Throws `BadRequestException` (`400`) without invoking `INBODY_VISION_PROVIDER` |
 
 ### Suite E — Manual / On-Device Expo Go & Apple HIG Audit Checklist

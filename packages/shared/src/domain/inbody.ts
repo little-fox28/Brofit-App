@@ -138,13 +138,13 @@ export interface ReconcileProfileWeightInput {
 
 export type ProfileWeightReconciliationResult =
   | {
-      readonly action: 'update_profile';
-      readonly currentWeightKg: number;
-      readonly weightUpdatedAt: number;
-    }
+    readonly action: 'update_profile';
+    readonly currentWeightKg: number;
+    readonly weightUpdatedAt: number;
+  }
   | {
-      readonly action: 'preserve_manual';
-    };
+    readonly action: 'preserve_manual';
+  };
 
 /**
  * Deterministically reconciles `user_profiles.currentWeightKg` and `weightUpdatedAt`
@@ -233,11 +233,11 @@ const REQUIRED_SAVE_KEYS: readonly InBodyMetricKey[] = ['measuredAt', 'weightKg'
 export type InBodyExtractionEvaluation =
   | { status: 'invalid_image'; errorCode: 'INVALID_INBODY_IMAGE' }
   | {
-      status: 'ready' | 'partial';
-      highlightedFields: InBodyMetricKey[];
-      missingRequiredFields: InBodyMetricKey[];
-      canSaveDirectly: boolean;
-    };
+    status: 'ready' | 'partial';
+    highlightedFields: InBodyMetricKey[];
+    missingRequiredFields: InBodyMetricKey[];
+    canSaveDirectly: boolean;
+  };
 
 /**
  * Evaluates a Pure-OCR extraction for the human-in-the-loop Review screen:
@@ -332,7 +332,7 @@ export function mapInBodyScanError(error: unknown): MappedInBodyScanError {
     return { code: 'INVALID_INBODY_IMAGE', allowRetake: true, allowManualEntry: true };
   }
 
-  if (name === 'TimeoutError' || code === 'OCR_TIMEOUT' || code === 'AI_TIMEOUT') {
+  if (name === 'TimeoutError' || code === 'OCR_TIMEOUT' || code === 'OCR_TIMEOUT') {
     return { code: 'OCR_TIMEOUT', allowRetake: true, allowManualEntry: true };
   }
 
